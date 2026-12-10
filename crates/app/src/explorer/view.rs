@@ -231,6 +231,7 @@ impl Explorer {
             } else {
                 px(0.)
             };
+        self.sync_fitted_columns(window, cx);
         self.measured.fit = self.compute_fit(self.measured.paper_width, window_w);
         self.measured.pane_width = self.measured.paper_width
             - if self.display.preview_pane && self.measured.fit.preview {
@@ -473,7 +474,7 @@ impl Explorer {
                     crate::prefs::Col::Created => col.shown() && !self.search.mode,
                     _ => col.shown(),
                 };
-                on.then(|| crate::prefs::width(col))
+                on.then(|| self.details_width(col))
             }),
         };
         // The parent column's width is shared by all panes: never more than this one leaves it.

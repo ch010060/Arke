@@ -778,6 +778,7 @@ impl Explorer {
                 None => sizes.remove(&name),
             };
             self.folder_sizes.rev += 1;
+            self.invalidate_fitted_columns();
         }
         // A worker that stopped on a folder (see `SizeWorker`) left the rest queued: go on.
         if let Some(queue) = self.folder_sizes.queue.clone() {

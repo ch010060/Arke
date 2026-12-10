@@ -228,6 +228,8 @@ pub(crate) enum MenuCommand {
     /// Symlink or junction: go to the folder its target is in and select the target.
     GoToLinkTarget,
     /// Column header menu: show or hide a Details column.
+    FitAllColumns,
+    ToggleAutoFitColumns,
     ToggleColumn(crate::prefs::Col),
     /// Column header menu: put the columns back in their default order.
     ResetColumnOrder,

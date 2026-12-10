@@ -338,6 +338,7 @@ impl Explorer {
     /// the selection bar, the preview and every action (delete, cut, drag, ...) only ever see
     /// visible items. They don't come back when the filter is cleared.
     pub(super) fn drop_filtered_out(&mut self) {
+        self.invalidate_fitted_columns();
         if !self.is_filtering() {
             return;
         }

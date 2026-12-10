@@ -24,6 +24,58 @@ fn apply_prefs(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+#[gpui::test]
+fn group_and_compare_changes_refit_visible_names(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let long = "a-long-enough-name-to-change-the-fitted-width.txt";
+    fs.insert_dir(r"C:\g", vec![file(long, 1), file("b.txt", 1)]);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
+    wait_until(cx, &view, "load", loaded(r"C:\g"));
+    change_settings(cx, |s| s.group_rows = true);
+    let width = |cx: &mut VisualTestContext| columns(&view, cx)[0].2;
+    let initial = width(cx);
+    view.update(cx, |v, cx| v.toggle_group(&"A".into(), cx));
+    cx.run_until_parked();
+    assert!(width(cx) < initial);
+    view.update(cx, |v, cx| v.toggle_group(&"A".into(), cx));
+    cx.run_until_parked();
+    assert_eq!(width(cx), initial);
+    view.update(cx, |v, cx| {
+        v.set_compare(
+            Some(Arc::new(
+                [(Arc::from(long), arke_core::compare::Mark::Unique)].into(),
+            )),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert!(width(cx) > initial);
+    view.update(cx, |v, cx| v.set_compare(None, cx));
+    cx.run_until_parked();
+    assert_eq!(width(cx), initial);
+}
+
+#[gpui::test]
+fn growing_only_the_list_height_fits_newly_visible_rows(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let mut entries: Vec<_> = (0..15).map(|i| file(&format!("a{i:02}.txt"), 1)).collect();
+    entries.push(file("z-a-long-name-that-only-the-tall-window-shows.txt", 1));
+    fs.insert_dir(r"C:\g", entries);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
+    wait_until(cx, &view, "load", loaded(r"C:\g"));
+    cx.simulate_resize(gpui::size(px(1200.), px(300.)));
+    cx.run_until_parked();
+    cx.update(gpui::Window::simulate_next_frame);
+    cx.run_until_parked();
+    let small = columns(&view, cx)[0].2;
+    cx.simulate_resize(gpui::size(px(1200.), px(900.)));
+    cx.run_until_parked();
+    cx.update(gpui::Window::simulate_next_frame);
+    cx.run_until_parked();
+    let large = columns(&view, cx)[0].2;
+    assert!(large > small, "{large:?} vs {small:?}");
+}
+
 /// Middle of a column's header. Columns run left to right from Name, each its own width.
 fn header_x(view: &Entity<Explorer>, cx: &mut VisualTestContext, col: Col) -> (Pixels, Pixels) {
     let columns = view.update(cx, |v, _| v.header_columns_for_test());
@@ -200,12 +252,14 @@ fn header_menu_toggles_columns(cx: &mut TestAppContext) {
     assert_eq!(
         checked,
         Some(vec![
+            t!("menu.auto_fit_columns").into_owned(),
             t!("col.modified").into_owned(),
             t!("col.type").into_owned(),
             t!("col.size").into_owned(),
         ])
     );
     let labels = menu_labels(&view, cx).unwrap();
+    assert!(labels.contains(&t!("menu.fit_all_columns").into_owned()));
     assert!(
         labels.contains(&t!("col.link_target").into_owned()),
         "{labels:?}"
@@ -268,6 +322,7 @@ fn a_right_edge_divider_sizes_its_own_column(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\w"));
     cx.simulate_resize(gpui::size(px(1600.), px(800.)));
     apply_prefs(cx);
+    change_settings(cx, |st| st.auto_fit_columns = false);
     let before = columns(&view, cx);
     let size = |cols: &[(Col, Pixels, Pixels)]| cols.iter().find(|c| c.0 == Col::Size).copied();
     let (_, size_left, size_w) = size(&before).unwrap();
@@ -335,6 +390,29 @@ fn double_clicking_a_divider_fits_the_column(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
     };
+    let automatic = columns(&view, cx);
+    assert_eq!(saved_width(cx, Col::Name), None);
+    let open_header = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            view.update(cx, |v, cx| {
+                v.open_header_menu(point(px(300.), px(60.)), window, cx);
+            });
+        });
+    };
+    open_header(cx);
+    run_command(&view, cx, MenuCommand::ToggleAutoFitColumns);
+    apply_prefs(cx);
+    assert!(!cx.update(|_, cx| SettingsStore::global(cx).read(cx).settings.auto_fit_columns));
+    open_header(cx);
+    run_command(&view, cx, MenuCommand::FitAllColumns);
+    apply_prefs(cx);
+    assert_eq!(columns(&view, cx), automatic);
+    for (col, _, width) in &automatic {
+        assert_eq!(
+            saved_width(cx, *col).map(|w| px(f32::from(w))),
+            Some(*width)
+        );
+    }
     double_click(&view, cx, Col::Name);
     // The test text system draws every character 0.6 em wide: the icon and its gap, the long
     // name at 14 px and a little air.
@@ -391,6 +469,7 @@ fn columns_fit_beside_the_preview_pane(cx: &mut TestAppContext) {
     wait_until(cx, &view, "load", loaded(r"C:\p"));
     change_settings(cx, |st| {
         st.preview_pane = true;
+        st.auto_fit_columns = false;
         st.preview_width = Some(336);
         st.show_created = true;
         st.column_widths.set(Col::Created, Some(149));

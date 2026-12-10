@@ -25,6 +25,7 @@ impl Explorer {
     /// Shows (or clears) the marks of a folder comparison.
     pub(crate) fn set_compare(&mut self, marks: Option<Marks>, cx: &mut Context<Self>) {
         self.compare = marks;
+        self.invalidate_fitted_columns();
         cx.notify();
     }
 

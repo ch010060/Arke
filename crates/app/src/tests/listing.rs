@@ -1042,6 +1042,12 @@ fn narrow_window_scrolls_columns_and_squeezes_the_preview(cx: &mut TestAppContex
     fs.insert_dir(r"C:\n", vec![file("a.txt", 1)]);
     let (view, cx) = setup(cx, fs, Arc::new(FakeShell::default()), r"C:\n");
     wait_until(cx, &view, "load", loaded(r"C:\n"));
+    // These exact preview breakpoints use fixed default column widths.
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |store, cx| {
+            store.update(|s| s.auto_fit_columns = false, cx);
+        });
+    });
     view.update(cx, |v, cx| {
         v.display.preview_pane = true;
         cx.notify();

@@ -271,6 +271,28 @@ menu.open_terminal:
   ru: "Открыть в Терминале"
   fr: "Ouvrir dans Terminal"
   ko: "터미널에서 열기"
+menu.fit_all_columns:
+  en: Size all columns to fit
+  zh-TW: 調整所有欄位至最適大小
+  zh-CN: 调整所有列至最合适大小
+  de: Alle Spalten an Inhalt anpassen
+  es: Ajustar todas las columnas al contenido
+  pt-BR: Ajustar todas as colunas ao conteúdo
+  ja: すべての列の幅を自動調整
+  ru: Подобрать ширину всех столбцов
+  fr: Ajuster toutes les colonnes au contenu
+  ko: 모든 열 너비를 내용에 맞추기
+menu.auto_fit_columns:
+  en: Automatically size columns to fit
+  zh-TW: 自動調整欄位至最適大小
+  zh-CN: 自动调整列宽
+  de: Spaltenbreite automatisch anpassen
+  es: Ajustar el ancho de las columnas automáticamente
+  pt-BR: Ajustar automaticamente a largura das colunas
+  ja: 列の幅を自動的に調整
+  ru: Автоматически подбирать ширину столбцов
+  fr: Ajuster automatiquement la largeur des colonnes
+  ko: 열 너비 자동 조정
 menu.reset_column_order:
   en: Reset column order
   zh-TW: 重設欄位順序

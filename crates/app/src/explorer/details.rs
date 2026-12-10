@@ -60,6 +60,8 @@ struct LinkTargets {
 pub(super) struct DetailsView {
     /// Column widths were dragged but not saved yet (saved on release).
     resized: bool,
+    fitted: HashMap<Col, Pixels>,
+    fit_seen: Option<FitInputs>,
     /// Pressed on a column divider: which column, where (x), and its width then.
     drag: Option<(Col, Pixels, Pixels)>,
     /// Where the symlinks and junctions in this folder point (Link target column).
@@ -68,10 +70,25 @@ pub(super) struct DetailsView {
     dates: RefCell<DateTexts>,
 }
 
+#[derive(PartialEq)]
+struct FitInputs {
+    generation: Gen,
+    listing: u64,
+    tree: u64,
+    rows: std::ops::Range<usize>,
+    settings: u64,
+    type_names: u32,
+    checkboxes: bool,
+    sorted_by: arke_core::SortSpec,
+    filtering: bool,
+}
+
 impl DetailsView {
     pub(super) fn new() -> Self {
         Self {
             resized: false,
+            fitted: HashMap::new(),
+            fit_seen: None,
             drag: None,
             link_targets: LinkTargets::default(),
             dates: RefCell::default(),
@@ -125,7 +142,7 @@ impl Explorer {
                 .iter()
                 .filter(|col| col.shown())
                 .fold(px(0.), |sum, col| {
-                    sum + layout::col_gap() + crate::prefs::width(*col)
+                    sum + layout::col_gap() + self.details_width(*col)
                 });
             let pad = layout::row_pad_l() + layout::row_pad_r();
             self.measured.pane_width - layout::list_chrome() < pad + layout::name_min() + others
@@ -146,13 +163,17 @@ impl Explorer {
                 crate::prefs::size_width(),
             ]
         } else if self.view_mode == ViewMode::Details {
-            self.detail_columns().map(crate::prefs::width).collect()
+            self.detail_columns()
+                .map(|col| self.details_width(col))
+                .collect()
         } else {
             return None;
         };
         Some(layout::columns(
             self.measured.pane_width - layout::list_chrome(),
-            crate::prefs::user_width(Col::Name).or(held_name),
+            crate::prefs::user_width(Col::Name)
+                .or(held_name)
+                .or_else(|| self.details.fitted.get(&Col::Name).copied()),
             &others,
         ))
     }
@@ -161,7 +182,7 @@ impl Explorer {
     pub(super) fn column_width(&self, col: Col) -> Pixels {
         match (col, self.measured.cols) {
             (Col::Name, Some(cols)) => cols.name,
-            _ => crate::prefs::width(col),
+            _ => self.details_width(col),
         }
     }
 
@@ -456,7 +477,7 @@ impl Explorer {
             // The label part of the Name header (see `name_header`).
             return cell.flex_1().min_w_0().into_any_element();
         }
-        let cell = cell.w(crate::prefs::width(col)).flex_none();
+        let cell = cell.w(self.details_width(col)).flex_none();
         let cell = if col == Col::Size {
             cell.justify_end()
         } else {
@@ -496,6 +517,75 @@ impl Explorer {
                 cx,
             );
         });
+    }
+
+    pub(in crate::explorer) fn fit_all_columns(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let columns = std::iter::once(Col::Name).chain(self.detail_columns());
+        for col in columns {
+            if let Some(width) = self.content_width(col, window) {
+                // With automatic sizing on, fitting all also clears old manual overrides.
+                let auto = crate::settings::SettingsStore::global(cx)
+                    .read(cx)
+                    .settings
+                    .auto_fit_columns;
+                crate::prefs::set_width(col, (!auto).then_some(width), cx);
+            }
+        }
+        self.details.fit_seen = None;
+        self.details.resized = true;
+        self.save_column_widths(cx);
+        cx.notify();
+    }
+
+    pub(super) fn invalidate_fitted_columns(&mut self) {
+        self.details.fit_seen = None;
+    }
+
+    pub(super) fn sync_fitted_columns(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let settings = crate::settings::SettingsStore::global(cx).read(cx);
+        if !settings.settings.auto_fit_columns
+            || self.search.mode
+            || self.view_mode != ViewMode::Details
+        {
+            self.details.fit_seen = None;
+            self.details.fitted.clear();
+            return;
+        }
+        let Some(model) = &self.model else {
+            self.details.fit_seen = None;
+            self.details.fitted.clear();
+            return;
+        };
+        let key = FitInputs {
+            generation: model.generation,
+            listing: model.version,
+            tree: self.tree_revision(),
+            rows: self.rows_on_screen(&self.scroll),
+            settings: settings.revision(),
+            type_names: arke_core::format::type_names_version(),
+            checkboxes: self.display.show_checkboxes,
+            sorted_by: model.sorted_by,
+            filtering: self.is_filtering(),
+        };
+        if self.details.fit_seen.as_ref() == Some(&key) || self.details.drag.is_some() {
+            return;
+        }
+        self.details.fit_seen = Some(key);
+        self.details.fitted = Col::ALL
+            .into_iter()
+            .filter(|&c| {
+                c != Col::Location
+                    && (c == Col::Name || c.shown())
+                    && crate::prefs::user_width(c).is_none()
+            })
+            .filter_map(|c| self.content_width(c, window).map(|w| (c, c.clamp(w))))
+            .collect();
+    }
+
+    pub(super) fn details_width(&self, col: Col) -> Pixels {
+        crate::prefs::user_width(col)
+            .or_else(|| self.details.fitted.get(&col).copied())
+            .unwrap_or_else(|| crate::prefs::width(col))
     }
 
     /// A divider was double-clicked: fit `col` to what the visible rows show in it (and its
@@ -692,14 +782,27 @@ impl Explorer {
                         entry.created
                     };
                     let text = self.date_text(time, crate::prefs::full_dates());
-                    date_cell(text, crate::prefs::width(col)).into_any_element()
+                    date_cell(text, self.details_width(col)).into_any_element()
                 }
-                Col::Size => size_cell(entry, self.folder_size(&entry.name)).into_any_element(),
-                Col::Type => text_cell(col, arke_core::format::type_label(entry)),
-                Col::Extension => text_cell(col, shown_extension(entry)),
-                Col::Attributes => text_cell(col, entry.attribute_letters()),
+                Col::Size => size_cell(
+                    entry,
+                    self.folder_size(&entry.name),
+                    self.details_width(col),
+                )
+                .into_any_element(),
+                Col::Type => text_cell(
+                    col,
+                    self.details_width(col),
+                    arke_core::format::type_label(entry),
+                ),
+                Col::Extension => text_cell(col, self.details_width(col), shown_extension(entry)),
+                Col::Attributes => {
+                    text_cell(col, self.details_width(col), entry.attribute_letters())
+                }
                 Col::LinkTarget => self.link_target_cell(entry),
-                Col::Dimensions => text_cell(col, self.dimensions_text(entry)),
+                Col::Dimensions => {
+                    text_cell(col, self.details_width(col), self.dimensions_text(entry))
+                }
                 // Never listed after Name (Location only exists in search results).
                 Col::Name | Col::Location => div().into_any_element(),
             })
@@ -712,15 +815,21 @@ impl Explorer {
             .then(|| self.details.link_targets.targets.get(&entry.name))
             .flatten();
         match state {
-            Some(LinkState::Known(target)) => text_cell(Col::LinkTarget, target.clone()),
+            Some(LinkState::Known(target)) => text_cell(
+                Col::LinkTarget,
+                self.details_width(Col::LinkTarget),
+                target.clone(),
+            ),
             Some(LinkState::Reading) => div()
-                .w(crate::prefs::width(Col::LinkTarget))
+                .w(self.details_width(Col::LinkTarget))
                 .flex_none()
                 .text_size(theme::fs_12())
                 .text_color(theme::text_subtle())
                 .child("…")
                 .into_any_element(),
-            Some(LinkState::Unreadable) | None => text_cell(Col::LinkTarget, ""),
+            Some(LinkState::Unreadable) | None => {
+                text_cell(Col::LinkTarget, self.details_width(Col::LinkTarget), "")
+            }
         }
     }
 
@@ -789,6 +898,7 @@ impl Explorer {
                 LinkState::Known(t.display().to_string().into())
             });
             self.details.link_targets.targets.insert(name, state);
+            self.invalidate_fitted_columns();
         }
         cx.notify();
     }
@@ -901,10 +1011,10 @@ impl DateTexts {
 }
 
 /// Small muted text in a fixed-width column.
-fn text_cell(col: Col, text: impl Into<SharedString>) -> AnyElement {
+fn text_cell(col: Col, width: Pixels, text: impl Into<SharedString>) -> AnyElement {
     div()
         .debug_selector(move || format!("cell-{}", col.key()))
-        .w(crate::prefs::width(col))
+        .w(width)
         .flex_none()
         .truncate()
         .text_size(theme::fs_12())

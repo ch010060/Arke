@@ -970,6 +970,21 @@ impl Explorer {
                 })
             })
             .collect();
+        entries.splice(
+            0..0,
+            [
+                item(t!("menu.fit_all_columns"), None, MenuCommand::FitAllColumns),
+                MenuEntry::Item(MenuItem {
+                    checked: SettingsStore::global(cx).read(cx).settings.auto_fit_columns,
+                    ..action(
+                        t!("menu.auto_fit_columns"),
+                        MenuCommand::ToggleAutoFitColumns,
+                        true,
+                    )
+                }),
+                MenuEntry::Separator,
+            ],
+        );
         entries.push(MenuEntry::Separator);
         entries.push(item_if(
             crate::prefs::order() != Col::MOVABLE,
