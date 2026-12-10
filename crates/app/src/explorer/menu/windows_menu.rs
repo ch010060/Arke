@@ -354,14 +354,18 @@ impl Explorer {
         };
         let opened = menu.shell_slot.is_some() && menu.open.first() == menu.shell_slot.as_ref();
         if opened && menu.shell_request.is_none() && menu.shell_session.is_none() {
-            self.request_shell_menu(&mut menu);
+            self.request_shell_menu(&mut menu, None);
         }
         self.context_menu.open = Some(menu);
     }
 
     /// Requests the menu for the selected items, or the folder background menu for empty space,
     /// and beside it the packaged apps' commands for them (#809).
-    pub(super) fn request_shell_menu(&self, menu: &mut ContextMenu) {
+    pub(super) fn request_shell_menu(
+        &self,
+        menu: &mut ContextMenu,
+        ready: Option<super::OwnedMenuEvent>,
+    ) {
         let Some((paths, background)) = self.menu_paths(menu) else {
             return;
         };
@@ -373,7 +377,10 @@ impl Explorer {
         let tx = self.events_tx.clone();
         spawn_thread("more-options", move || {
             let started = Instant::now();
-            let result = shell.shell_menu(&paths, background, extended);
+            let result = match ready.map(|ready| ready.take()) {
+                Some(ShellMenuEvent::Whole { result, .. }) => result,
+                _ => shell.shell_menu(&paths, background, extended),
+            };
             let brought = result.as_ref().ok().map(|whole| brought(&whole.entries));
             // What is blocked for File Explorer stays out here too (#731).
             let result = result.map(|mut whole| {
@@ -395,10 +402,10 @@ impl Explorer {
                     }
                 );
             }
-            let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::Whole {
-                request,
-                result,
-            }));
+            let _ = tx.send(AppEvent::OwnedMenu(super::OwnedMenuEvent::new(
+                &shell,
+                ShellMenuEvent::Whole { request, result },
+            )));
             // The menu is on its way to the window: what comes now never holds it up.
             if let Some(brought) = brought {
                 read_left_out(
@@ -1086,11 +1093,14 @@ impl Explorer {
                     let handler = MenuHandler::command(&clsid);
                     let result =
                         shell.shell_menu_handler(&paths, background, extended, &handler, request);
-                    let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::Packaged {
-                        request,
-                        clsid,
-                        result,
-                    }));
+                    let _ = tx.send(AppEvent::OwnedMenu(super::OwnedMenuEvent::new(
+                        &shell,
+                        ShellMenuEvent::Packaged {
+                            request,
+                            clsid,
+                            result,
+                        },
+                    )));
                 });
             }
         });
@@ -1181,11 +1191,14 @@ fn read_left_out(
                 };
                 list.insert(clsid.to_ascii_lowercase());
             }
-            let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::Packaged {
-                request,
-                clsid,
-                result,
-            }));
+            let _ = tx.send(AppEvent::OwnedMenu(super::OwnedMenuEvent::new(
+                &shell,
+                ShellMenuEvent::Packaged {
+                    request,
+                    clsid,
+                    result,
+                },
+            )));
         });
     }
 }

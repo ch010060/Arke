@@ -1174,6 +1174,10 @@ pub(crate) trait Shell: Send + Sync + 'static {
         background: bool,
         extended: bool,
     ) -> Result<ShellMenu, ShellError>;
+    /// Best-effort selection query. A live result must be independent of interactive queries.
+    fn selection_shell_menu(&self, _path: &std::path::Path) -> Option<ShellMenu> {
+        None
+    }
     /// Whether "More options" can be prefetched when the context menu opens. Only possible out of process;
     /// otherwise it is read when the user opens it.
     fn shell_menu_prefetch(&self) -> bool {

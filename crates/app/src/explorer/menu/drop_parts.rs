@@ -60,12 +60,15 @@ impl Explorer {
                 let (paths, dest) = (paths.clone(), dest.clone());
                 spawn_thread("drop-menu-handler", move || {
                     let result = shell.shell_drop_handler(&paths, &dest, &handler, request);
-                    let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::DropPart {
-                        request,
-                        order,
-                        name: handler.name,
-                        result,
-                    }));
+                    let _ = tx.send(AppEvent::OwnedMenu(super::OwnedMenuEvent::new(
+                        &shell,
+                        ShellMenuEvent::DropPart {
+                            request,
+                            order,
+                            name: handler.name,
+                            result,
+                        },
+                    )));
                 });
             }
         });

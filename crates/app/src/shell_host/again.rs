@@ -215,6 +215,14 @@ mod tests {
                 HostRequest::Query { id, ref paths, .. }
                 | HostRequest::QueryHandler { id, ref paths, .. } => {
                     folder = paths[0].parent().unwrap().to_path_buf();
+                    if folder.join("hold-query").exists() {
+                        std::fs::write(folder.join("query-started"), []).unwrap();
+                        let deadline = Instant::now() + Duration::from_secs(15);
+                        while folder.join("hold-query").exists() {
+                            assert!(Instant::now() < deadline);
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                    }
                     crash(&folder, "reading");
                     labels = vec!["Commit", "Delete"];
                     if folder.join(CRASH).exists() {
@@ -267,11 +275,45 @@ mod tests {
         std::process::exit(0);
     }
 
+    static HOST_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn slow_selection_does_not_block_or_lose_its_command_to_another_pane() {
+        let _serial = HOST_TEST.lock().unwrap();
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let selected = a.path().join("selected");
+        let direct = b.path().join("direct");
+        std::fs::write(a.path().join("hold-query"), []).unwrap();
+        let worker = std::thread::spawn(move || super::super::selection_menu(&selected));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !a.path().join("query-started").exists() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(super::super::selection_menu(&direct).is_none());
+        let menu = super::super::query(std::slice::from_ref(&direct), false, false).unwrap();
+        super::super::invoke(menu.session, 1, (0, 0), None).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(b.path().join(RAN)).unwrap(),
+            "Commit\n"
+        );
+        std::fs::remove_file(a.path().join("hold-query")).unwrap();
+        let cached = worker.join().unwrap().unwrap();
+        assert!(super::super::selection_menu(&direct).is_none());
+        super::super::invoke(cached.session, 2, (0, 0), None).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(a.path().join(RAN)).unwrap(),
+            "Delete\n"
+        );
+    }
+
     /// #949: an extension crashes the host while the menu is open, or as the command is asked
     /// for. The command still runs, once, though its id has moved. One that had begun isn't run
     /// again.
     #[test]
     fn a_command_runs_though_its_host_is_gone() {
+        let _serial = HOST_TEST.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let paths = [dir.path().join("repo")];
         let commit = |menu: &ShellMenu| {

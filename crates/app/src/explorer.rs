@@ -25,6 +25,8 @@ mod menu;
 pub(crate) use menu::{
     ContextMenu as ContextMenuForTest, MenuCommand, MenuEntry as MenuEntryForTest,
 };
+#[cfg(test)]
+pub(crate) use menu::{OwnedMenuEvent, ShellMenuEvent};
 mod bar_layout;
 mod checks;
 mod cloud;
@@ -534,6 +536,7 @@ pub(crate) enum AppEvent {
     },
     /// The Windows context menu ("Show more options" and pinned commands).
     ShellMenu(menu::ShellMenuEvent),
+    OwnedMenu(menu::OwnedMenuEvent),
     /// Pictures' shapes and days the photo wall's reader `job` found (`explorer/photos/meta.rs`).
     PhotoHeaders {
         job: u64,
@@ -1602,6 +1605,8 @@ impl Focusable for Explorer {
 
 impl Drop for Explorer {
     fn drop(&mut self) {
+        self.cancel_early_menu();
+        self.release_shell_menu();
         self.dir_service.cancel();
         self.search.service.stop();
     }

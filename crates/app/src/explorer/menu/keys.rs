@@ -302,7 +302,7 @@ impl Explorer {
     }
 
     /// Menu closed without a choice: release the background Windows menus too (fire and forget).
-    pub(super) fn release_shell_menu(&mut self) {
+    pub(in crate::explorer) fn release_shell_menu(&mut self) {
         for session in self.take_shell_menus_but(None) {
             self.services.shell.release_shell_menu(session);
         }

@@ -23,6 +23,7 @@ use crate::settings::SettingsStore;
 
 /// An early menu older than this isn't shown: the press was let go somewhere unheard of.
 const EARLY_MENU_FOR: Duration = Duration::from_secs(3);
+const SELECTION_MENU_FOR: Duration = Duration::from_secs(15);
 
 impl Explorer {
     /// Right-click on an item: if it isn't selected, select only it (like Explorer), then open the
@@ -173,7 +174,7 @@ impl Explorer {
             Some(early)
                 if early.menu.targets == targets
                     && early.menu.extended == extended
-                    && early.made.elapsed() < EARLY_MENU_FOR =>
+                    && self.early_menu_is_fresh(&early) =>
             {
                 (early.menu, early.events)
             }
@@ -194,12 +195,118 @@ impl Explorer {
         }
     }
 
+    /// Give a settled selection a head start without loading Shell extensions for every row
+    /// passed by keyboard navigation or starting a network request on selection alone.
+    pub(in crate::explorer) fn prefetch_selection(
+        &mut self,
+        ix: usize,
+        delay: Duration,
+        cx: &mut Context<Self>,
+    ) {
+        self.context_menu.selection_wait = None;
+        self.context_menu.prepared = None;
+        self.cancel_early_menu();
+        if self.search.mode
+            || self.selection.len() != 1
+            || !self.services.shell.shell_menu_prefetch()
+            || !SettingsStore::global(cx)
+                .read(cx)
+                .settings
+                .expand_more_options
+        {
+            return;
+        }
+        let Some(target) = self.path_at(ix) else {
+            return;
+        };
+        if self.on_remote() || arke_core::fs::is_network_path(&target.0) {
+            return;
+        }
+        self.context_menu.selection_wait = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let made = this
+                .update(cx, |this, cx| {
+                    if this.right_press.is_some()
+                        || this.context_menu.open.is_some()
+                        || this.search.mode
+                        || this.renaming.is_some()
+                        || this.menu_targets().as_slice() != std::slice::from_ref(&target)
+                    {
+                        return None;
+                    }
+                    let state = this.selection_menu_state(cx)?;
+                    let shell = this.services.shell.clone();
+                    let path = target.0.clone();
+                    let (tx, result) = flume::bounded(1);
+                    crate::explorer::spawn_thread("selection-menu", move || {
+                        if let Some(menu) = shell.selection_shell_menu(&path) {
+                            let event = ShellMenuEvent::Whole {
+                                request: 0,
+                                result: Ok(menu),
+                            };
+                            let _ = tx.send(super::OwnedMenuEvent::new(&shell, event));
+                        }
+                    });
+                    let made = std::time::Instant::now();
+                    this.context_menu.prepared = Some(super::PreparedSelection {
+                        state,
+                        target,
+                        made,
+                        result,
+                    });
+                    Some(made)
+                })
+                .ok()
+                .flatten();
+            if let Some(made) = made {
+                cx.background_executor().timer(SELECTION_MENU_FOR).await;
+                let _ = this.update(cx, |this, _| {
+                    if this
+                        .context_menu
+                        .prepared
+                        .as_ref()
+                        .is_some_and(|e| e.made == made)
+                    {
+                        this.context_menu.prepared = None;
+                    }
+                });
+            }
+        }));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selection_menu_ready(&self) -> bool {
+        self.context_menu
+            .prepared
+            .as_ref()
+            .is_some_and(|p| !p.result.is_empty())
+    }
+
+    fn selection_menu_state(&self, cx: &mut Context<Self>) -> Option<super::SelectionMenuState> {
+        let model = self.model.as_ref()?;
+        Some(super::SelectionMenuState {
+            generation: model.generation,
+            listing_version: model.version,
+            settings_version: SettingsStore::global(cx).read(cx).revision(),
+            clipboard_seq: self.services.shell.clipboard_seq(),
+        })
+    }
+
+    fn early_menu_is_fresh(&self, early: &EarlyMenu) -> bool {
+        early.made.elapsed() < EARLY_MENU_FOR
+    }
+
     /// A right press on items: makes their menu now, reading the Windows menu while the button
     /// is down, to show on release (`open_context_menu`). Replaces one made before.
     pub(super) fn make_early_menu(&mut self, shift: bool, cx: &mut Context<Self>) {
-        if let Some(early) = self.context_menu.early.take() {
-            self.drop_early_menu(early);
+        if self.context_menu.early.as_ref().is_some_and(|early| {
+            early.menu.extended == shift
+                && self.early_menu_is_fresh(early)
+                && early.menu.targets == self.menu_targets()
+        }) {
+            return;
         }
+        self.cancel_early_menu();
         if !self.services.shell.shell_menu_prefetch() {
             return;
         }
@@ -224,20 +331,7 @@ impl Explorer {
     fn drop_early_menu(&self, early: EarlyMenu) {
         let shell = &self.services.shell;
         for event in early.events {
-            match event {
-                ShellMenuEvent::Whole {
-                    result: Ok(menu), ..
-                }
-                | ShellMenuEvent::Part {
-                    result: Ok((menu, _)),
-                    ..
-                }
-                | ShellMenuEvent::Packaged {
-                    result: Ok((menu, _)),
-                    ..
-                } => shell.release_shell_menu(menu.session),
-                _ => {}
-            }
+            event.release(&**shell);
         }
     }
 
@@ -369,7 +463,18 @@ impl Explorer {
             menu.expand(rows, tip);
         }
         if menu.shell_slot.is_some() && (expand || self.services.shell.shell_menu_prefetch()) {
-            self.request_shell_menu(&mut menu);
+            let ready = self
+                .context_menu
+                .prepared
+                .take()
+                .filter(|p| {
+                    !extended
+                        && p.made.elapsed() < SELECTION_MENU_FOR
+                        && menu.targets.as_slice() == std::slice::from_ref(&p.target)
+                        && self.selection_menu_state(cx).as_ref() == Some(&p.state)
+                })
+                .and_then(|p| p.result.try_recv().ok());
+            self.request_shell_menu(&mut menu, ready);
             if let Some(request) = menu.shell_request {
                 self.request_menu_parts(&mut menu, request, cx);
             }

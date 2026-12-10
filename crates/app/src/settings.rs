@@ -1631,6 +1631,10 @@ pub(crate) struct GlobalSettings(pub(crate) Entity<SettingsStore>);
 impl Global for GlobalSettings {}
 
 impl SettingsStore {
+    pub(crate) const fn revision(&self) -> u64 {
+        self.changes
+    }
+
     /// Creates the global settings and reads the file in the background. With `path` `None` it is memory only (tests).
     pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
         let store = Self::unread(path.clone(), cx);

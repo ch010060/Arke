@@ -1107,6 +1107,7 @@ impl WholeReads {
 }
 
 /// The current standby host.
+static SELECTION: Mutex<Option<Host>> = Mutex::new(None);
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
 /// The spare: it takes over when the current host retires (a command ran in it, or it read
 /// [`RECYCLE_AFTER`] menus), is killed or stops.
@@ -1654,6 +1655,48 @@ pub(crate) fn query(
     query_host(paths, background, extended, true)
 }
 
+/// A selection owns its host until release or invoke. Other panes skip speculation while
+/// it is occupied. No interactive query waits for a selection query to finish.
+pub(crate) fn selection_menu(path: &std::path::Path) -> Option<ShellMenu> {
+    if !isolated() {
+        return None;
+    }
+    let (generation, wait) = {
+        let mut slot = SELECTION.try_lock()?;
+        if slot.is_some() {
+            return None;
+        }
+        let host = spawn_host(false, Learned::default()).ok()?;
+        let wait = submit(&host, |id| HostRequest::Query {
+            id,
+            paths: vec![path.to_owned()],
+            background: false,
+            extended: false,
+            defer: Default::default(),
+        })
+        .ok()?;
+        let generation = host.generation;
+        *slot = Some(host);
+        (generation, wait)
+    };
+    if let Ok(Ok(Reply::Menu { mut menu, .. })) = wait.recv_timeout(QUERY_TIMEOUT) {
+        menu.session = (generation << 32) | (menu.session & 0xFFFF_FFFF);
+        again::note(
+            &[path.to_owned()],
+            again::Source::Whole {
+                background: false,
+                extended: false,
+            },
+            &menu,
+        );
+        return Some(menu);
+    }
+    if let Some(mut host) = SELECTION.lock().take_if(|h| h.generation == generation) {
+        let _ = host.child.kill();
+    }
+    None
+}
+
 /// Reads a whole menu in the host. `retry`: once more if the host was gone before it answered and
 /// had served menus before, so it was most likely on its way out already (an extension crashed in
 /// it after an earlier menu, #949). A host gone on its first menu isn't tried again: reading it is
@@ -1891,7 +1934,7 @@ pub(crate) fn fill_submenu(session: u64, index: u32) -> Result<Vec<ShellMenuEntr
         session: session & 0xFFFF_FFFF,
         index,
     };
-    let wait = [&HOST, &RETIRED]
+    let wait = [&HOST, &RETIRED, &SELECTION]
         .into_iter()
         .find_map(|slot| {
             slot.lock()
@@ -1958,6 +2001,7 @@ fn invoke_once(
     let was_current = current.is_some();
     let mut host = current
         .or_else(|| RETIRED.lock().take_if(|h| h.generation == generation))
+        .or_else(|| SELECTION.lock().take_if(|h| h.generation == generation))
         .ok_or(NotRun::NeverBegan(ShellError::MenuExpired))?;
     // Arke owns the foreground; let the host bring any dialog the command opens to the front.
     crate::platform::sys::allow_foreground(host.child.id());
@@ -2174,6 +2218,10 @@ pub(crate) fn release(session: u64) {
                 return;
             };
             line.push('\n');
+            if let Some(host) = SELECTION.lock().take_if(|h| h.generation == generation) {
+                let _ = host.tx.send(line);
+                return;
+            }
             for slot in [&HOST, &RETIRED] {
                 if let Some(host) = slot.lock().as_ref().filter(|h| h.generation == generation) {
                     let _ = host.tx.send(line);

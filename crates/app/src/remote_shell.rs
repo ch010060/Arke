@@ -1454,6 +1454,12 @@ impl Shell for RemoteShell {
         }
         self.inner.icon_resource(path, index, px)
     }
+    fn selection_shell_menu(&self, path: &std::path::Path) -> Option<crate::shell::ShellMenu> {
+        if remote(path).is_some() {
+            return None;
+        }
+        self.inner.selection_shell_menu(path)
+    }
     fn shell_menu(
         &self,
         paths: &[PathBuf],
