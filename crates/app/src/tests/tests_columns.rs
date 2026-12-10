@@ -65,12 +65,12 @@ fn growing_only_the_list_height_fits_newly_visible_rows(cx: &mut TestAppContext)
     wait_until(cx, &view, "load", loaded(r"C:\g"));
     cx.simulate_resize(gpui::size(px(1200.), px(300.)));
     cx.run_until_parked();
-    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.update(gpui::Window::simulate_next_frame);
     cx.run_until_parked();
     let small = columns(&view, cx)[0].2;
     cx.simulate_resize(gpui::size(px(1200.), px(900.)));
     cx.run_until_parked();
-    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.update(gpui::Window::simulate_next_frame);
     cx.run_until_parked();
     let large = columns(&view, cx)[0].2;
     assert!(large > small, "{large:?} vs {small:?}");
