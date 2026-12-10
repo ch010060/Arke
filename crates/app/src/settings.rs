@@ -1053,6 +1053,8 @@ pub(crate) struct Settings {
     pub(crate) show_modified: bool,
     /// Created column in details view, hidden by default.
     pub(crate) show_created: bool,
+    /// Fit Details columns to visible content unless manually sized.
+    pub(crate) auto_fit_columns: bool,
     /// Resized column widths, shared app-wide.
     pub(crate) column_widths: ColumnWidths,
     /// Width the preview pane was dragged to, app-wide (`None`: follows the window).
@@ -1274,6 +1276,7 @@ impl Default for Settings {
             full_dates: false,
             show_modified: true,
             show_created: false,
+            auto_fit_columns: true,
             column_widths: ColumnWidths::default(),
             preview_width: None,
             preview_split: None,
@@ -1631,6 +1634,10 @@ pub(crate) struct GlobalSettings(pub(crate) Entity<SettingsStore>);
 impl Global for GlobalSettings {}
 
 impl SettingsStore {
+    pub(crate) const fn revision(&self) -> u64 {
+        self.changes
+    }
+
     /// Creates the global settings and reads the file in the background. With `path` `None` it is memory only (tests).
     pub(crate) fn init(path: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
         let store = Self::unread(path.clone(), cx);

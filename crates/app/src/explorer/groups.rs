@@ -703,6 +703,7 @@ impl Explorer {
     /// the user can't see stays selected.
     pub(crate) fn toggle_group(&mut self, label: &SharedString, cx: &mut Context<Self>) {
         self.sections.toggle(label);
+        self.invalidate_fitted_columns();
         self.drop_hidden_selection();
         cx.notify();
     }
@@ -710,6 +711,7 @@ impl Explorer {
     /// Expands every section again (a new folder starts with all sections open).
     pub(super) fn reset_collapsed_groups(&mut self) {
         self.sections.expand_all();
+        self.invalidate_fitted_columns();
     }
 
     /// Items inside collapsed sections, in order. Empty when nothing is collapsed or the list
@@ -789,6 +791,7 @@ impl Explorer {
             return false;
         };
         self.sections.expand(&label);
+        self.invalidate_fitted_columns();
         true
     }
 

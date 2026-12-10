@@ -270,6 +270,12 @@ impl Explorer {
                     });
                 }
             }
+            C::FitAllColumns => self.fit_all_columns(window, cx),
+            C::ToggleAutoFitColumns => {
+                SettingsStore::global(cx).update(cx, |store, cx| {
+                    store.update(|s| s.auto_fit_columns = !s.auto_fit_columns, cx);
+                });
+            }
             C::ToggleColumn(col) => {
                 SettingsStore::global(cx).update(cx, |store, cx| {
                     store.update(

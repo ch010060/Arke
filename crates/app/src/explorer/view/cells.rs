@@ -610,10 +610,11 @@ pub(in crate::explorer) fn hit_location(base: Option<&Path>, hit: &arke_core::Se
 pub(in crate::explorer) fn size_cell(
     entry: &Entry,
     folder: super::super::sizes::FolderSize,
+    width: gpui::Pixels,
 ) -> impl IntoElement {
     let (text, subtle) = size_text(entry, folder);
     div()
-        .w(crate::prefs::size_width())
+        .w(width)
         .flex_none()
         .flex()
         .justify_end()

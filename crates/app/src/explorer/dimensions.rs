@@ -269,6 +269,7 @@ impl Explorer {
             );
         }
         self.dimensions.revision += 1;
+        self.invalidate_fitted_columns();
         // The next frame fills the cells in, and settles a sort that was waiting for the last one.
         cx.notify();
     }
