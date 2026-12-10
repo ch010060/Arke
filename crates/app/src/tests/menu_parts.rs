@@ -898,6 +898,64 @@ fn seen_rows_are_in_the_menu_as_it_opens(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+#[gpui::test]
+fn selection_preloads_only_the_settled_items_menu(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![dir("folder"), file("b.txt", 1)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.expand_more_options = true, cx);
+        });
+    });
+    view.update(cx, |v, cx| {
+        v.select_index(1, cx);
+        v.select_index(0, cx);
+    });
+    cx.run_until_parked();
+    assert!(shell.system_menus.lock().is_empty());
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(201));
+    wait_for(cx, "selection prefetch", |_| {
+        shell.system_menus.lock().len() == 1
+    });
+    assert_eq!(
+        shell.system_menus.lock()[0],
+        [PathBuf::from(r"C:\p\folder")]
+    );
+    let event = right_press();
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_row_right_down(0, &event, window, cx);
+            v.right_press_released(event.position, window, cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(shell.system_menus.lock().len(), 1);
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    view.update(cx, |v, cx| v.select_index(1, cx));
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(201));
+    wait_for(cx, "file prepared", |_| {
+        shell.system_menus.lock().len() == 2
+    });
+    shell.seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.on_row_right_down(1, &event, window, cx);
+            v.right_press_released(event.position, window, cx);
+        });
+    });
+    wait_for(cx, "clipboard change discarded the menu", |_| {
+        shell.system_menus.lock().len() == 3
+    });
+}
+
 /// #278: an item's menu is made when the right button goes down, so the Windows menu is read
 /// while it is held: what came back by the time it is let go is in the menu as it shows. A press
 /// that goes away without a menu (a drag, a release elsewhere) lets go of what was read for it.

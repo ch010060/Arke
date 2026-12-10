@@ -103,6 +103,7 @@ impl Explorer {
             self.cursor = Some(ix);
             self.scroll_to_cursor = None;
             self.scroll_to_index(ix, ScrollStrategy::Nearest);
+            self.prefetch_selection(ix, std::time::Duration::from_millis(200), cx);
         }
         cx.notify();
     }
@@ -755,6 +756,9 @@ impl Explorer {
             }
             self.cursor = Some(ix);
             self.scroll_to_cursor = None;
+        }
+        if event.click_count == 1 && !crate::prefs::single_click() {
+            self.prefetch_selection(ix, std::time::Duration::from_millis(40), cx);
         }
         // Double-click opens. In single-click mode, opening happens on release (`on_row_click`), so
         // don't open again here: the second click would land on whatever is under the cursor in

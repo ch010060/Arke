@@ -1587,6 +1587,7 @@ impl Focusable for Explorer {
 
 impl Drop for Explorer {
     fn drop(&mut self) {
+        self.cancel_early_menu();
         self.dir_service.cancel();
         self.search.service.stop();
     }

@@ -789,6 +789,7 @@ pub(crate) struct ContextMenu {
 /// fading out once dismissed.
 #[derive(Default)]
 pub(crate) struct Menus {
+    pub(super) selection_wait: Option<Task<()>>,
     /// The menu shown.
     pub(crate) open: Option<ContextMenu>,
     /// The menu for a right press on an item, made on the press so the Windows menu is read
@@ -804,6 +805,15 @@ pub(crate) struct EarlyMenu {
     menu: ContextMenu,
     events: Vec<ShellMenuEvent>,
     made: std::time::Instant,
+    selection_state: Option<SelectionMenuState>,
+}
+
+#[derive(PartialEq, Eq)]
+struct SelectionMenuState {
+    generation: arke_core::Gen,
+    listing_version: u64,
+    settings_version: u64,
+    clipboard_seq: u32,
 }
 
 impl EarlyMenu {
