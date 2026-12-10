@@ -411,7 +411,13 @@ fn a_column_divider_lights_up_and_stops_dragging_wherever_it_is_released(cx: &mu
         "not over the title"
     );
 
-    let start = crate::prefs::width(Col::Modified);
+    let start = view.read_with(cx, |v, _| {
+        v.header_columns_for_test()
+            .into_iter()
+            .find(|c| c.0 == Col::Modified)
+            .unwrap()
+            .2
+    });
     press(cx, hit.center());
     assert!(view.read_with(cx, super::super::explorer::Explorer::divider_drag_for_test));
     drag_to(cx, hit.center() + point(px(40.), px(0.)));
