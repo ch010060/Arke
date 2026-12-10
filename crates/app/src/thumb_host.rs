@@ -132,12 +132,80 @@ pub(crate) fn run() {
 #[cfg(not(test))]
 fn make(kind: Kind, path: &Path, max_side: u32) -> Option<Thumbnail> {
     match kind {
-        Kind::Video => crate::platform::sys::make_video_thumbnail(path, max_side),
+        Kind::Video => crate::platform::sys::make_video_thumbnail(path, max_side)
+            .or_else(|| avif_fallback(path, max_side)),
         Kind::Pdf => crate::platform::sys::render_pdf_page(path, 0, (max_side, max_side))
             .ok()
             .map(|r| r.image),
         Kind::Details => None,
     }
+}
+
+/// Some installed Shell providers return no pixels for 10-bit AVIF. The optional
+/// decoder lives beside Arke. Give it only an already-open file descriptor:
+/// the MOV demuxer needs seeking, and must not open URLs or external data.
+#[cfg(not(test))]
+fn avif_fallback(path: &Path, max_side: u32) -> Option<Thumbnail> {
+    if !path.extension()?.eq_ignore_ascii_case("avif") || max_side == 0 {
+        return None;
+    }
+    let decoder = std::env::current_exe()
+        .ok()?
+        .with_file_name("arke-avif-ffmpeg.exe");
+    let file = std::fs::File::open(path).ok()?;
+    let info = file.metadata().ok()?;
+    if !info.is_file() || info.len() > arke_core::filetype::MAX_THUMBNAIL_SOURCE {
+        return None;
+    }
+    let side = max_side.min(1600);
+    let scale =
+        format!("scale=w='min({side},iw)':h='min({side},ih)':force_original_aspect_ratio=decrease");
+    let mut command = Command::new(decoder);
+    command
+        .args([
+            "-v",
+            "error",
+            "-nostdin",
+            "-max_alloc",
+            "134217728",
+            "-protocol_whitelist",
+            "fd",
+            "-f",
+            "mov",
+            "-threads",
+            "2",
+            "-c:v",
+            "libdav1d",
+            "-max_pixels",
+            "64000000",
+            "-i",
+            "fd:",
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-vf",
+            &scale,
+            "-pix_fmt",
+            "bgra",
+            "-c:v",
+            "bmp",
+            "-f",
+            "image2pipe",
+            "pipe:1",
+        ])
+        .stdin(file)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let child = crate::platform::sys::without_console(&mut command)
+        .spawn()
+        .ok()?;
+    crate::platform::sys::end_with_arke(&child);
+    let result = child.wait_with_output().ok()?;
+    if !result.status.success() {
+        return None;
+    }
+    arke_core::thumb_cache::decode(&result.stdout)
 }
 
 #[cfg(not(test))]
