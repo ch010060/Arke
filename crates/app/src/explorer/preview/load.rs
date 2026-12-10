@@ -464,7 +464,7 @@ fn photo_data(photo: arke_core::thumbs::Photo) -> PreviewData {
 /// has no pixel size of its own.
 pub(super) fn shows_pixel_size(path: &Path, entry: &Entry) -> bool {
     !matches!(known_kind(path, entry), FileKind::Video | FileKind::Audio)
-        && entry.extension() != "svg"
+        && !matches!(entry.extension(), "svg" | "avif")
         && arke_core::filetype::design_file(entry.extension()).is_none()
 }
 
@@ -581,6 +581,18 @@ pub(super) fn load(
     }
     match kind {
         FileKind::Image if entry.extension() == "svg" => load_svg(fs, svg, path, size),
+        // AVIF is recognized as an image but the built-in decoder cannot read it.
+        // Use the installed Windows thumbnail provider in the isolated host.
+        FileKind::Image if entry.extension() == "avif" => {
+            if size == 0 || entry.is_cloud_placeholder() || arke_core::remote::is_remote(path) {
+                return PreviewData::Nothing;
+            }
+            shell
+                .video_thumbnail(path, IMAGE_SIDE)
+                .ok()
+                .flatten()
+                .map_or(PreviewData::Nothing, picture_data)
+        }
         FileKind::Image if size <= arke_core::filetype::MAX_THUMBNAIL_SOURCE => {
             let Ok(bytes) = fs.read(path, arke_core::filetype::MAX_THUMBNAIL_SOURCE) else {
                 return PreviewData::Nothing;

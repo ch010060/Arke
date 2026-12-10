@@ -11,6 +11,27 @@ fn previewed(v: &Explorer, cx: &App) -> bool {
         .is_some_and(|p| !matches!(p.body, PreviewBody::Loading(_)))
 }
 
+#[gpui::test]
+fn space_previews_avif_with_the_shell_provider(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\pictures", vec![file("cover.AVIF", 1024)]);
+    let shell = Arc::new(FakeShell::default());
+    let (view, cx) = setup(cx, fs, Arc::clone(&shell), r"C:\pictures");
+    wait_until(cx, &view, "load", loaded(r"C:\pictures"));
+    cx.simulate_keystrokes("down space");
+    wait_until_app(cx, &view, "AVIF preview", previewed);
+    assert!(view.read_with(cx, |v, cx| matches!(
+        v.preview.read(cx).shown().map(|p| &p.body),
+        Some(PreviewBody::Image { .. })
+    )));
+    assert!(
+        shell
+            .video_thumbs
+            .lock()
+            .contains(&PathBuf::from(r"C:\pictures\cover.AVIF"))
+    );
+}
+
 /// A folder with a long text file and enough other items for the list to scroll.
 fn long_text_folder() -> Arc<FakeFs> {
     let fs = FakeFs::new();
