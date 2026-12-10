@@ -55,6 +55,27 @@ fn group_and_compare_changes_refit_visible_names(cx: &mut TestAppContext) {
     assert_eq!(width(cx), initial);
 }
 
+#[gpui::test]
+fn growing_only_the_list_height_fits_newly_visible_rows(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    let mut entries: Vec<_> = (0..15).map(|i| file(&format!("a{i:02}.txt"), 1)).collect();
+    entries.push(file("z-a-long-name-that-only-the-tall-window-shows.txt", 1));
+    fs.insert_dir(r"C:\g", entries);
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\g");
+    wait_until(cx, &view, "load", loaded(r"C:\g"));
+    cx.simulate_resize(gpui::size(px(1200.), px(300.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    let small = columns(&view, cx)[0].2;
+    cx.simulate_resize(gpui::size(px(1200.), px(900.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    let large = columns(&view, cx)[0].2;
+    assert!(large > small, "{large:?} vs {small:?}");
+}
+
 /// Middle of a column's header. Columns run left to right from Name, each its own width.
 fn header_x(view: &Entity<Explorer>, cx: &mut VisualTestContext, col: Col) -> (Pixels, Pixels) {
     let columns = view.update(cx, |v, _| v.header_columns_for_test());

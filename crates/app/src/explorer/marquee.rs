@@ -450,10 +450,10 @@ impl Explorer {
         let active = self.marquee.is_some();
         let this = cx.entity();
         let capture = canvas(
-            // A new width draws again: the icon grid's columns come from it (#854).
+            // Grid layout depends on width; Details measures the rows visible at this height.
             move |b, window, _| {
-                if bounds.replace(b).size.width != b.size.width {
-                    window.refresh();
+                if bounds.replace(b).size != b.size {
+                    window.on_next_frame(|window, _| window.refresh());
                 }
             },
             move |_, (), window, _| {
