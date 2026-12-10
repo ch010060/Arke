@@ -464,7 +464,7 @@ fn photo_data(photo: arke_core::thumbs::Photo) -> PreviewData {
 /// has no pixel size of its own.
 pub(super) fn shows_pixel_size(path: &Path, entry: &Entry) -> bool {
     !matches!(known_kind(path, entry), FileKind::Video | FileKind::Audio)
-        && entry.extension() != "svg"
+        && !matches!(entry.extension(), "svg" | "avif")
         && arke_core::filetype::design_file(entry.extension()).is_none()
 }
 
@@ -509,6 +509,29 @@ pub(super) fn media_details_of(
     known.insert(key, read);
     drop(known);
     read
+}
+
+fn load_raster(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> PreviewData {
+    // The built-in decoder cannot read AVIF. Use the installed Windows
+    // thumbnail provider in its isolated host for local files.
+    if entry.extension() == "avif" {
+        if entry.size == 0 || entry.is_cloud_placeholder() || arke_core::remote::is_remote(path) {
+            return PreviewData::Nothing;
+        }
+        return shell
+            .video_thumbnail(path, IMAGE_SIDE)
+            .ok()
+            .flatten()
+            .map_or(PreviewData::Nothing, picture_data);
+    }
+    let limit = arke_core::filetype::MAX_THUMBNAIL_SOURCE;
+    if entry.size > limit {
+        return PreviewData::Nothing;
+    }
+    let Ok(bytes) = fs.read(path, limit) else {
+        return PreviewData::Nothing;
+    };
+    arke_core::thumbs::decode_photo(&bytes, IMAGE_SIDE).map_or(PreviewData::Nothing, photo_data)
 }
 
 /// Read and decode on a background thread.
@@ -581,13 +604,7 @@ pub(super) fn load(
     }
     match kind {
         FileKind::Image if entry.extension() == "svg" => load_svg(fs, svg, path, size),
-        FileKind::Image if size <= arke_core::filetype::MAX_THUMBNAIL_SOURCE => {
-            let Ok(bytes) = fs.read(path, arke_core::filetype::MAX_THUMBNAIL_SOURCE) else {
-                return PreviewData::Nothing;
-            };
-            arke_core::thumbs::decode_photo(&bytes, IMAGE_SIDE)
-                .map_or(PreviewData::Nothing, photo_data)
-        }
+        FileKind::Image => load_raster(fs, shell, path, entry),
         FileKind::Pdf => load_pdf(shell, path, 0, pdf_target),
         // A frame, or an audio file's cover art, as in the icons view (made by Windows in the
         // thumbnail host). The picture's size is not the file's, so no dimensions are shown for
