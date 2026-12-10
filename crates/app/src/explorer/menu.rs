@@ -789,6 +789,7 @@ pub(crate) struct ContextMenu {
 /// fading out once dismissed.
 #[derive(Default)]
 pub(crate) struct Menus {
+    prepared: Option<PreparedSelection>,
     pub(super) selection_wait: Option<Task<()>>,
     /// The menu shown.
     pub(crate) open: Option<ContextMenu>,
@@ -805,7 +806,65 @@ pub(crate) struct EarlyMenu {
     menu: ContextMenu,
     events: Vec<ShellMenuEvent>,
     made: std::time::Instant,
-    selection_state: Option<SelectionMenuState>,
+}
+
+struct PreparedSelection {
+    target: (PathBuf, bool),
+    state: SelectionMenuState,
+    made: std::time::Instant,
+    result: flume::Receiver<OwnedMenuEvent>,
+}
+
+pub(crate) struct OwnedMenuEvent {
+    shell: std::sync::Arc<dyn crate::shell::Shell>,
+    event: Option<ShellMenuEvent>,
+}
+
+impl OwnedMenuEvent {
+    pub(crate) fn new(
+        shell: &std::sync::Arc<dyn crate::shell::Shell>,
+        event: ShellMenuEvent,
+    ) -> Self {
+        Self {
+            shell: shell.clone(),
+            event: Some(event),
+        }
+    }
+
+    pub(crate) fn take(mut self) -> ShellMenuEvent {
+        self.event.take().expect("owned menu event")
+    }
+}
+
+impl Drop for OwnedMenuEvent {
+    fn drop(&mut self) {
+        if let Some(event) = self.event.take() {
+            event.release(&*self.shell);
+        }
+    }
+}
+
+impl ShellMenuEvent {
+    fn release(self, shell: &dyn crate::shell::Shell) {
+        match self {
+            Self::Whole {
+                result: Ok(menu), ..
+            }
+            | Self::Part {
+                result: Ok((menu, _)),
+                ..
+            }
+            | Self::Packaged {
+                result: Ok((menu, _)),
+                ..
+            }
+            | Self::DropPart {
+                result: Ok((menu, _)),
+                ..
+            } => shell.release_shell_menu(menu.session),
+            _ => {}
+        }
+    }
 }
 
 #[derive(PartialEq, Eq)]

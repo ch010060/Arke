@@ -1233,6 +1233,9 @@ impl Shell for FakeShell {
         self.is_local_disk(path)
     }
 
+    fn selection_shell_menu(&self, path: &std::path::Path) -> Option<crate::shell::ShellMenu> {
+        self.shell_menu(&[path.to_owned()], false, false).ok()
+    }
     fn shell_menu(
         &self,
         paths: &[PathBuf],

@@ -174,7 +174,7 @@ impl Explorer {
             Some(early)
                 if early.menu.targets == targets
                     && early.menu.extended == extended
-                    && self.early_menu_is_fresh(&early, cx) =>
+                    && self.early_menu_is_fresh(&early) =>
             {
                 (early.menu, early.events)
             }
@@ -204,6 +204,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         self.context_menu.selection_wait = None;
+        self.context_menu.prepared = None;
         self.cancel_early_menu();
         if self.search.mode
             || self.selection.len() != 1
@@ -229,15 +230,31 @@ impl Explorer {
                         || this.context_menu.open.is_some()
                         || this.search.mode
                         || this.renaming.is_some()
-                        || this.menu_targets() != [target]
+                        || this.menu_targets().as_slice() != std::slice::from_ref(&target)
                     {
                         return None;
                     }
-                    this.make_early_menu(false, cx);
                     let state = this.selection_menu_state(cx)?;
-                    let early = this.context_menu.early.as_mut()?;
-                    early.selection_state = Some(state);
-                    Some(early.made)
+                    let shell = this.services.shell.clone();
+                    let path = target.0.clone();
+                    let (tx, result) = flume::bounded(1);
+                    crate::explorer::spawn_thread("selection-menu", move || {
+                        if let Some(menu) = shell.selection_shell_menu(&path) {
+                            let event = ShellMenuEvent::Whole {
+                                request: 0,
+                                result: Ok(menu),
+                            };
+                            let _ = tx.send(super::OwnedMenuEvent::new(&shell, event));
+                        }
+                    });
+                    let made = std::time::Instant::now();
+                    this.context_menu.prepared = Some(super::PreparedSelection {
+                        state,
+                        target,
+                        made,
+                        result,
+                    });
+                    Some(made)
                 })
                 .ok()
                 .flatten();
@@ -246,15 +263,23 @@ impl Explorer {
                 let _ = this.update(cx, |this, _| {
                     if this
                         .context_menu
-                        .early
+                        .prepared
                         .as_ref()
                         .is_some_and(|e| e.made == made)
                     {
-                        this.cancel_early_menu();
+                        this.context_menu.prepared = None;
                     }
                 });
             }
         }));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selection_menu_ready(&self) -> bool {
+        self.context_menu
+            .prepared
+            .as_ref()
+            .is_some_and(|p| !p.result.is_empty())
     }
 
     fn selection_menu_state(&self, cx: &mut Context<Self>) -> Option<super::SelectionMenuState> {
@@ -267,14 +292,8 @@ impl Explorer {
         })
     }
 
-    fn early_menu_is_fresh(&self, early: &EarlyMenu, cx: &mut Context<Self>) -> bool {
-        match &early.selection_state {
-            Some(state) => {
-                early.made.elapsed() < SELECTION_MENU_FOR
-                    && self.selection_menu_state(cx).as_ref() == Some(state)
-            }
-            None => early.made.elapsed() < EARLY_MENU_FOR,
-        }
+    fn early_menu_is_fresh(&self, early: &EarlyMenu) -> bool {
+        early.made.elapsed() < EARLY_MENU_FOR
     }
 
     /// A right press on items: makes their menu now, reading the Windows menu while the button
@@ -282,7 +301,7 @@ impl Explorer {
     pub(super) fn make_early_menu(&mut self, shift: bool, cx: &mut Context<Self>) {
         if self.context_menu.early.as_ref().is_some_and(|early| {
             early.menu.extended == shift
-                && self.early_menu_is_fresh(early, cx)
+                && self.early_menu_is_fresh(early)
                 && early.menu.targets == self.menu_targets()
         }) {
             return;
@@ -297,7 +316,6 @@ impl Explorer {
                 menu,
                 events: Vec::new(),
                 made: std::time::Instant::now(),
-                selection_state: None,
             });
         }
     }
@@ -313,20 +331,7 @@ impl Explorer {
     fn drop_early_menu(&self, early: EarlyMenu) {
         let shell = &self.services.shell;
         for event in early.events {
-            match event {
-                ShellMenuEvent::Whole {
-                    result: Ok(menu), ..
-                }
-                | ShellMenuEvent::Part {
-                    result: Ok((menu, _)),
-                    ..
-                }
-                | ShellMenuEvent::Packaged {
-                    result: Ok((menu, _)),
-                    ..
-                } => shell.release_shell_menu(menu.session),
-                _ => {}
-            }
+            event.release(&**shell);
         }
     }
 
@@ -458,7 +463,18 @@ impl Explorer {
             menu.expand(rows, tip);
         }
         if menu.shell_slot.is_some() && (expand || self.services.shell.shell_menu_prefetch()) {
-            self.request_shell_menu(&mut menu);
+            let ready = self
+                .context_menu
+                .prepared
+                .take()
+                .filter(|p| {
+                    !extended
+                        && p.made.elapsed() < SELECTION_MENU_FOR
+                        && menu.targets.as_slice() == std::slice::from_ref(&p.target)
+                        && self.selection_menu_state(cx).as_ref() == Some(&p.state)
+                })
+                .and_then(|p| p.result.try_recv().ok());
+            self.request_shell_menu(&mut menu, ready);
             if let Some(request) = menu.shell_request {
                 self.request_menu_parts(&mut menu, request, cx);
             }

@@ -1345,6 +1345,9 @@ impl Shell for WinShell {
         crate::platform::windows::icons::resource_icon(path, index, px)
     }
 
+    fn selection_shell_menu(&self, path: &std::path::Path) -> Option<crate::shell::ShellMenu> {
+        crate::shell_host::selection_menu(path)
+    }
     fn shell_menu(
         &self,
         paths: &[PathBuf],

@@ -217,13 +217,16 @@ impl Explorer {
                 spawn_thread("menu-extension", move || {
                     let result =
                         shell.shell_menu_handler(&paths, background, extended, &handler, request);
-                    let _ = tx.send(AppEvent::ShellMenu(ShellMenuEvent::Part {
-                        request,
-                        owner: handler.owner(),
-                        name: handler.name,
-                        kind,
-                        result,
-                    }));
+                    let _ = tx.send(AppEvent::OwnedMenu(super::OwnedMenuEvent::new(
+                        &shell,
+                        ShellMenuEvent::Part {
+                            request,
+                            owner: handler.owner(),
+                            name: handler.name,
+                            kind,
+                            result,
+                        },
+                    )));
                 });
             }
         });
