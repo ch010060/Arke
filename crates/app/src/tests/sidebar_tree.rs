@@ -812,6 +812,19 @@ fn network_groups_combine_aliases_and_keep_offline_rows(cx: &mut TestAppContext)
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1100.)));
     refresh(cx);
     assert!(shows(cx, "data (D:)") && shows(cx, "data (I:)"));
+    side_menus::right_click(cx, "network-server-nas");
+    side_menus::pick(cx, &t!("menu.rename"));
+    refresh(cx);
+    assert!(cx.debug_bounds("place-rename-box").is_some());
+    cx.simulate_keystrokes("ctrl-a m a c space m i n i enter");
+    refresh(cx);
+    cx.update(|_, cx| {
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let source = &settings.network_sources["nas"];
+        assert_eq!(source.name, "mac mini");
+        assert_eq!(source.ip, "192.0.2.1");
+    });
+    assert!(shows(cx, "data (I:)"));
     click_drawn(cx, "network-server-nas");
     refresh(cx);
     assert!(!shows(cx, "data (D:)") && !shows(cx, "data (I:)"));
@@ -838,4 +851,51 @@ fn network_groups_combine_aliases_and_keep_offline_rows(cx: &mut TestAppContext)
     });
     refresh(cx);
     assert!(shows(cx, r"data (\\NAS) (D:)"));
+}
+
+#[gpui::test]
+fn network_group_ip_rename_by_keyboard(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    shell.extra_places.lock().push(Place {
+        mapping: Some((PathBuf::from(r"\\192.0.2.108\data"), true)),
+        label: r"data (\\192.0.2.108) (G:)".into(),
+        path: PathBuf::from(r"G:\"),
+        kind: PlaceKind::Drive {
+            remote: true,
+            space: None,
+        },
+    });
+    let (ws, cx) = setup_workspace_with(cx, fs(), shell, r"C:\");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "mapped drive", |v| {
+        v.places.iter().any(|p| p.mapping.is_some())
+    });
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1100.)));
+    refresh(cx);
+    for keys in ["f2 x escape", "f2 m a c space m i n i enter"] {
+        cx.simulate_keystrokes("f6 home");
+        cx.run_until_parked();
+        let at =
+            |cx: &mut VisualTestContext| ws.update(cx, |ws, cx| ws.sidebar().read(cx).cursor());
+        let key = Some("network-server-192.0.2.108");
+        for _ in 0..40 {
+            if at(cx).as_deref() == key {
+                break;
+            }
+            cx.simulate_keystrokes("down");
+            cx.run_until_parked();
+        }
+        assert_eq!(at(cx).as_deref(), key);
+        cx.simulate_keystrokes(keys);
+        refresh(cx);
+        cx.update(|_, cx| {
+            let sources = &SettingsStore::global(cx).read(cx).settings.network_sources;
+            if keys.ends_with("escape") {
+                assert!(sources.is_empty());
+            } else {
+                assert_eq!(sources["192.0.2.108"].name, "mac mini");
+            }
+        });
+        assert!(shows(cx, "data (G:)"));
+    }
 }

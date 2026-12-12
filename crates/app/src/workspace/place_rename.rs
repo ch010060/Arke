@@ -12,14 +12,39 @@ use crate::text_input::{InputEvent, TextInput};
 
 /// The place being renamed and the box it is typed in.
 pub(super) struct PlaceRename {
-    pub(super) path: PathBuf,
+    target: RenameTarget,
     /// The name without a custom one; typing it (or nothing) brings it back.
     default: String,
     pub(super) input: Entity<TextInput>,
     _subscriptions: [Subscription; 2],
 }
 
+enum RenameTarget {
+    Place(PathBuf),
+    Server(String),
+}
+impl PlaceRename {
+    pub(super) fn path(&self) -> Option<&Path> {
+        match &self.target {
+            RenameTarget::Place(p) => Some(p),
+            RenameTarget::Server(_) => None,
+        }
+    }
+    pub(super) fn is_server(&self, key: &str) -> bool {
+        matches!(&self.target,RenameTarget::Server(id) if id==key)
+    }
+}
 impl Workspace {
+    pub(super) fn start_server_rename(
+        &mut self,
+        key: String,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.begin_place_edit(RenameTarget::Server(key.clone()), key, title, window, cx)
+    }
+
     /// Starts renaming `path` if it is a place that can be (mapped drive, network place, saved
     /// remote location); anything else is left alone.
     pub(super) fn start_place_rename(
@@ -40,6 +65,22 @@ impl Workspace {
         let text = settings
             .place_name(path)
             .map_or_else(|| default.clone(), str::to_owned);
+        self.begin_place_edit(
+            RenameTarget::Place(path.to_owned()),
+            default,
+            text,
+            window,
+            cx,
+        )
+    }
+    fn begin_place_edit(
+        &mut self,
+        target: RenameTarget,
+        default: String,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| {
             let mut input = TextInput::new("", cx);
             input.set_text(text, cx);
@@ -63,7 +104,7 @@ impl Workspace {
             ];
         self.sidebar.update(cx, |s, _| {
             s.place_rename = Some(PlaceRename {
-                path: path.to_path_buf(),
+                target,
                 default,
                 input,
                 _subscriptions: subscriptions,
@@ -80,7 +121,19 @@ impl Workspace {
         let typed = rename.input.read(cx).committed_text();
         SettingsStore::global(cx).update(cx, |s, cx| {
             s.update(
-                |st| st.rename_place(&rename.path, &typed, &rename.default),
+                |st| match &rename.target {
+                    RenameTarget::Place(path) => st.rename_place(path, &typed, &rename.default),
+                    RenameTarget::Server(key) => {
+                        let id = st
+                            .network_sources
+                            .keys()
+                            .find(|id| id.to_lowercase() == *key)
+                            .cloned()
+                            .unwrap_or_else(|| key.clone());
+                        let source = st.network_sources.entry(id).or_default();
+                        source.name = typed.trim().to_owned();
+                    }
+                },
                 cx,
             );
         });

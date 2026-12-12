@@ -47,7 +47,9 @@ const fn menu_glyph(action: &SidebarAction) -> Option<Icon> {
         A::TogglePin(_) | A::SetRecyclePinned(_) | A::TogglePinTab(_) => Icon::Pin,
         A::MoveToList(_) => Icon::ViewList,
         A::MoveToTiles(_) => Icon::ViewGrid,
-        A::RenamePlace(_) | A::RenameFavorite(_) | A::RenameTab(_) => Icon::Rename,
+        A::RenameServer(..) | A::RenamePlace(_) | A::RenameFavorite(_) | A::RenameTab(_) => {
+            Icon::Rename
+        }
         A::OpenTerminal(_) => Icon::Terminal,
         A::OpenInExplorer(_) => Icon::Explorer,
         A::CopyPath(_) => Icon::CopyPath,
@@ -112,7 +114,7 @@ fn access_name(label: &str, action: &SidebarAction) -> Option<&'static str> {
         A::RestoreAllRecycled => "restore_all",
         A::MoveToList(_) => "move_list",
         A::MoveToTiles(_) => "move_tiles",
-        A::RenamePlace(_) | A::RenameFavorite(_) => "rename",
+        A::RenameServer(..) | A::RenamePlace(_) | A::RenameFavorite(_) => "rename",
         A::DisconnectDrive(_) => "disconnect",
         A::EjectDrive(_) => "eject",
         A::FormatDrive(_) => "format",
@@ -196,6 +198,7 @@ const fn menu_group(action: &SidebarAction) -> u8 {
         | A::SetRecyclePinned(_)
         | A::MoveToList(_)
         | A::MoveToTiles(_)
+        | A::RenameServer(..)
         | A::RenamePlace(_)
         | A::RenameFavorite(_) => 1,
         // The Recycle Bin row's own commands, a group of their own between opening and the

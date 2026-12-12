@@ -130,6 +130,7 @@ pub(super) enum SidebarAction {
     EjectDrive(PathBuf),
     /// Rename a mapped drive or network place in place (the name is Arke's own).
     RenamePlace(PathBuf),
+    RenameServer(String, String),
     /// Give a favorite a name of its own, shown on its tile or row (#259).
     RenameFavorite(PathBuf),
     /// Remove from the sidebar Network section.
@@ -527,7 +528,10 @@ impl Sidebar {
     pub(crate) fn place_rename_input(&self, path: &Path) -> Option<Entity<TextInput>> {
         self.place_rename
             .as_ref()
-            .filter(|r| crate::place_names::key(&r.path) == crate::place_names::key(path))
+            .filter(|r| {
+                r.path()
+                    .is_some_and(|p| crate::place_names::key(p) == crate::place_names::key(path))
+            })
             .map(|r| r.input.clone())
     }
 
