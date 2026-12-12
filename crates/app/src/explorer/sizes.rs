@@ -299,6 +299,10 @@ struct SizeWorker {
 
 impl SizeWorker {
     fn send(&self, name: Arc<str>, bytes: Option<u64>) {
+        // A slow walk can finish after navigation cancelled this queue.
+        if self.queue.cancel.load(Ordering::Relaxed) {
+            return;
+        }
         let _ = self.tx.send(AppEvent::FolderSize {
             dir: self.queue.dir.clone(),
             name,

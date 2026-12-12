@@ -96,6 +96,7 @@ mod op_queue;
 mod open_request;
 mod page_filter;
 mod palette;
+mod ui_health;
 // Where Arke keeps its files; part of the platform layer (`platform/src/paths.rs`)
 use platform::paths;
 mod place_names;
@@ -461,6 +462,9 @@ fn app_main(mut args: Args) {
         start_type_names(cx);
         platform::sys::sync_ui_settings(cx);
         frame_probe::init();
+        if bench.is_none() {
+            ui_health::start(cx);
+        }
         // Settings load in the background; benchmarks neither read nor write, so test folders don't
         // land in Recent.
         let store = settings::SettingsStore::init(

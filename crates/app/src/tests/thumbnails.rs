@@ -554,10 +554,10 @@ fn grid_view_shows_video_frames(cx: &mut TestAppContext) {
     );
 }
 
-/// A thumbnail whose decoded image was freed comes back in the next frame from its compressed
+/// A thumbnail whose decoded image was freed comes back on a loader thread from its compressed
 /// copy, without reading the file again (here the file can't be read at all).
 #[gpui::test]
-fn freed_thumbnails_come_back_from_the_compressed_copy_at_once(cx: &mut TestAppContext) {
+fn freed_thumbnails_return_from_the_compressed_copy_in_background(cx: &mut TestAppContext) {
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\pics", vec![file("a.png", 100), file("b.png", 100)]);
     fs.set_content(r"C:\pics\a.png", png_bytes(400, 200));
@@ -583,13 +583,16 @@ fn freed_thumbnails_come_back_from_the_compressed_copy_at_once(cx: &mut TestAppC
     view.update(cx, |v, cx| v.media.update(cx, |m, cx| m.drop_decoded(cx)));
     assert!(loaded_media(&view, cx).is_empty());
     let loads = crate::media::THUMBNAIL_LOADS.load(std::sync::atomic::Ordering::Relaxed);
-    cx.update(|window, _| window.refresh());
-    cx.run_until_parked();
-    assert_eq!(loaded_media(&view, cx), both);
-    assert_eq!(
-        crate::media::THUMBNAIL_LOADS.load(std::sync::atomic::Ordering::Relaxed),
-        loads,
-        "decoded in the frame, not handed to the loader"
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while loaded_media(&view, cx) != both {
+        assert!(Instant::now() < deadline, "cached images did not return");
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        crate::media::THUMBNAIL_LOADS.load(std::sync::atomic::Ordering::Relaxed) >= loads + 2,
+        "both cached pictures should be decoded by loaders"
     );
     fs.release_all();
 }

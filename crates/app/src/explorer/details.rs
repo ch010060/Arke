@@ -542,6 +542,7 @@ impl Explorer {
     }
 
     pub(super) fn sync_fitted_columns(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let _stage = crate::ui_health::Stage::Columns.enter();
         let settings = crate::settings::SettingsStore::global(cx).read(cx);
         if !settings.settings.auto_fit_columns
             || self.search.mode

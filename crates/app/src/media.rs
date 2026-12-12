@@ -24,15 +24,14 @@
 //! - Decoded images have a small budget: least recently used ones are freed and removed from the GPU
 //!   atlas, but never the ones on screen or one page around it, in any window or pane, nor a
 //!   picture of another size standing in for one (`media_budget.rs` has the rules). Scrolling back
-//!   decodes them again from the compressed copy, on the UI thread while it fits in a few
-//!   milliseconds.
+//!   decodes them again from the compressed copy on the loader threads.
 //! - Each view says per frame what it wants: [`MediaStore::drawing`] when it renders, then
 //!   [`MediaStore::want`] per list. The loaders are told when the frame ends, if that changed.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, LazyLock, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
 use arke_core::Entry;
 use arke_core::filetype::{
@@ -67,9 +66,6 @@ const CACHE_BUDGET: usize = 16 * 1024 * 1024;
 const COMPRESSED_BUDGET: usize = 48 * 1024 * 1024;
 /// The disk cache folder's cap (`%LOCALAPPDATA%\Arke\thumbs`): tens of thousands of thumbnails.
 const DISK_CAP: u64 = 256 * 1024 * 1024;
-/// Time per frame for decoding compressed thumbnails on the UI thread (the rest go to the loader).
-const SYNC_DECODE: Duration = Duration::from_millis(3);
-
 /// Thumbnails the background loader was asked for (tests).
 #[cfg(test)]
 pub(crate) static THUMBNAIL_LOADS: std::sync::atomic::AtomicUsize =
@@ -513,7 +509,7 @@ impl MediaKey {
 }
 
 enum MediaEvent {
-    Loaded(MediaKey, Option<Thumbnail>),
+    Loaded(MediaKey, Option<Arc<RenderImage>>),
     /// A folder's `desktop.ini` says it is one of Windows' own folders (#915): it has no picture,
     /// and the list draws Arke's icon for that folder.
     Known(MediaKey, KnownFolder),
@@ -539,8 +535,6 @@ pub(crate) struct MediaStore {
     pdfs: Loader<MediaKey>,
     folder_pictures: Loader<MediaKey>,
     devices: Loader<MediaKey>,
-    /// Compressed thumbnails were decoded on the UI thread this frame (eviction is due after it).
-    decoded_in_frame: bool,
     /// The loaders are told what is wanted at the end of the next frame even if it didn't change
     /// (the thumbnail host couldn't be asked, and may start now).
     resend: bool,
@@ -901,7 +895,10 @@ impl MediaStore {
                 if (design.is_some() || raw) && thumb.is_none() {
                     remember_no_preview(key);
                 }
-                let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
+                let _ = tx.send(MediaEvent::Loaded(
+                    key.clone(),
+                    thumb.and_then(to_render_image),
+                ));
             })
         };
         let icons = {
@@ -933,7 +930,10 @@ impl MediaStore {
                     }
                 }
                 .and_then(|icon| fit_icon(icon, key.px));
-                let _ = tx.send(MediaEvent::Loaded(key.clone(), icon));
+                let _ = tx.send(MediaEvent::Loaded(
+                    key.clone(),
+                    icon.and_then(to_render_image),
+                ));
             })
         };
         let videos = {
@@ -977,7 +977,10 @@ impl MediaStore {
                     }
                     made
                 };
-                let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
+                let _ = tx.send(MediaEvent::Loaded(
+                    key.clone(),
+                    thumb.and_then(to_render_image),
+                ));
             })
         };
         let pdfs = {
@@ -1005,7 +1008,10 @@ impl MediaStore {
                     // The renderer can't open it; a PDF program's thumbnail provider may (#751).
                     remember(&mut ASK_WINDOWS.lock(), key);
                 }
-                let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
+                let _ = tx.send(MediaEvent::Loaded(
+                    key.clone(),
+                    thumb.and_then(to_render_image),
+                ));
             })
         };
         let devices = {
@@ -1025,7 +1031,10 @@ impl MediaStore {
                     }
                     thumb
                 });
-                let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
+                let _ = tx.send(MediaEvent::Loaded(
+                    key.clone(),
+                    thumb.and_then(to_render_image),
+                ));
             })
         };
         let folder_pictures = {
@@ -1042,12 +1051,17 @@ impl MediaStore {
                 if thumb.is_none() {
                     remember_no_preview(key);
                 }
-                let _ = tx.send(MediaEvent::Loaded(key.clone(), thumb));
+                let _ = tx.send(MediaEvent::Loaded(
+                    key.clone(),
+                    thumb.and_then(to_render_image),
+                ));
             })
         };
         thumb_cache().count_in_background();
         let task = cx.spawn(async move |this, cx| {
+            let mut budget = crate::ui_health::Budget::default();
             while let Ok(event) = rx.recv_async().await {
+                budget.before_event().await;
                 if this.update(cx, |this, cx| this.handle(event, cx)).is_err() {
                     break;
                 }
@@ -1073,7 +1087,6 @@ impl MediaStore {
             pdfs,
             folder_pictures,
             devices,
-            decoded_in_frame: false,
             resend: false,
             local_disk: HashMap::new(),
             local_pending: HashSet::new(),
@@ -1085,6 +1098,7 @@ impl MediaStore {
     }
 
     fn handle(&mut self, event: MediaEvent, cx: &mut Context<Self>) {
+        let _stage = crate::ui_health::Stage::Media.enter();
         match event {
             MediaEvent::Loaded(key, thumb) => {
                 // Tell the queue the result was taken (it's redone only if evicted and requested
@@ -1097,6 +1111,9 @@ impl MediaStore {
                     MediaKind::FolderPictures => self.folder_pictures.acknowledge(&key),
                     MediaKind::Device => self.devices.acknowledge(&key),
                 }
+                if !self.pins.is_pinned(&key) {
+                    return;
+                }
                 if key.kind == MediaKind::FolderIcon {
                     // Its desktop.ini was read again and says otherwise now.
                     self.known.remove(&key.path);
@@ -1106,6 +1123,9 @@ impl MediaStore {
             }
             MediaEvent::Known(key, kind) => {
                 self.icons.acknowledge(&key);
+                if !self.pins.is_pinned(&key) {
+                    return;
+                }
                 self.known.insert(key.path.clone(), kind);
                 // No picture: not asked again until evicted, like a folder with no custom icon.
                 self.insert(key, None);
@@ -1127,11 +1147,8 @@ impl MediaStore {
         cx.notify();
     }
 
-    fn insert(&mut self, key: MediaKey, thumb: Option<Thumbnail>) {
-        let image = thumb.and_then(to_render_image);
+    fn insert(&mut self, key: MediaKey, image: Option<Arc<RenderImage>>) {
         let pixels = image.as_deref().map_or(0, image_bytes);
-        // A copy made while one was already here (decoded in the frame while the loader made it
-        // too) was never drawn: dropping it is enough.
         drop(self.decoded.insert(key, image, pixels));
     }
 
@@ -1184,7 +1201,6 @@ impl MediaStore {
         }
         self.known.clear();
         self.pins.clear();
-        self.decoded_in_frame = false;
     }
 
     /// Decoded bytes held (tests).
@@ -1295,27 +1311,9 @@ impl MediaStore {
     }
 
     /// Items `view`'s main list needs now (in priority order); it may ask several times per frame
-    /// (one list per group). Already cached ones are skipped; ones with a compressed copy in memory
-    /// are decoded right away while that stays within a few milliseconds, so scrolling back shows
-    /// them in the same frame.
+    /// (one list per group). Even memory cache hits are decoded by the loaders.
     pub(crate) fn want(&mut self, view: EntityId, keys: Vec<MediaKey>, cx: &mut Context<Self>) {
         self.open_frame(cx);
-        let start = Instant::now();
-        for key in &keys {
-            if start.elapsed() > SYNC_DECODE {
-                break;
-            }
-            if !key.kind.is_picture() || self.decoded.contains(key) {
-                continue;
-            }
-            if let Some(thumb) = thumb_cache()
-                .in_memory(&key.thumb_key())
-                .and_then(|bytes| arke_core::thumb_cache::decode(&bytes))
-            {
-                self.insert(key.clone(), Some(thumb));
-                self.decoded_in_frame = true;
-            }
-        }
         self.pins.want(view, false, keys);
     }
 
@@ -1346,11 +1344,10 @@ impl MediaStore {
     fn end_frame(&mut self, cx: &mut Context<Self>) {
         let changed = self.pins.end_frame();
         let resend = std::mem::take(&mut self.resend);
-        let decoded = std::mem::take(&mut self.decoded_in_frame);
         if changed || resend {
             self.apply_wanted();
         }
-        if changed || decoded {
+        if changed {
             self.evict(cx);
         }
     }
