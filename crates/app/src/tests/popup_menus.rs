@@ -1357,6 +1357,24 @@ fn shell_with_extra_commands(extra: u32) -> Arc<FakeShell> {
     shell
 }
 
+#[gpui::test]
+fn long_archive_commands_can_expand_past_the_old_width(cx: &mut TestAppContext) {
+    let work = ScreenRect::new(0, 0, 1600, 900);
+    crate::popup::set_test_monitors(one_monitor(work));
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\m", vec![file("archive.zip", 1)]);
+    let shell = shell_with_extra_commands(1);
+    if let crate::shell::ShellMenuEntry::Item { label, .. } = &mut shell.extra_menu.lock()[0] {
+        *label = format!("Extract to {}", "W".repeat(65));
+    }
+    let (view, cx) = setup(cx, fs, shell, r"C:\m");
+    wait_until(cx, &view, "load", loaded(r"C:\m"));
+    open_more_options(&view, cx);
+    let (_, placed) = level_popup(&view, cx, 1).expect("submenu placed");
+    assert!(placed.width() > 420 && placed.width() <= 960, "{placed:?}");
+    assert!(placed.left >= work.left && placed.right <= work.right);
+}
+
 /// "Show more options" with more commands than the screen has room for: kept on the screen,
 /// capped to it, and End reaches its last command, in view.
 #[gpui::test]
