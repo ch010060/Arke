@@ -122,6 +122,19 @@ fn every_zip_method_extracts() {
 }
 
 #[test]
+fn preview_reads_zstd_members_including_multiple_frames() {
+    for name in ["zstd.zip", "zstd-frames.zip"] {
+        let bytes = preview_member(
+            ArchiveKind::Zip,
+            &fixture(name),
+            "a.txt",
+            &|_| unreachable!(),
+        );
+        assert_eq!(bytes.expect(name), body());
+    }
+}
+
+#[test]
 fn every_7z_method_extracts() {
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderMethod};
     let sb = Sandbox::new("7z-methods");
@@ -217,6 +230,7 @@ fn a_zstd_entry_with_a_bad_crc_fails() {
         bytes[at + crc_at] ^= 0xff;
     }
     fs::write(&path, bytes).unwrap();
+    assert!(preview_member(ArchiveKind::Zip, &path, "a.txt", &|_| unreachable!()).is_none());
     let out = sb.0.join("out");
     let err = extract_with(&path, &out, ArchiveKind::Zip, None).unwrap_err();
     assert!(matches!(err, ArchiveError::Read { .. }), "{err:?}");

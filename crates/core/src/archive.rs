@@ -1070,6 +1070,16 @@ pub fn preview_member(
                 if size > PREVIEW_BYTES || entry.is_symlink() || entry.encrypted() {
                     return None;
                 }
+                #[expect(
+                    deprecated,
+                    reason = "zip has no constant for method 93 without its zstd feature"
+                )]
+                let method = entry.compression().to_u16();
+                if method == zstd::ZIP_ZSTD {
+                    let (packed, crc) = (entry.compressed_size(), entry.crc32());
+                    let decoded = zstd::ZstdEntry::new(entry, packed, crc).ok()?;
+                    return bounded_member(decoded, size);
+                }
                 drop(entry);
                 return bounded_member(zip.by_index(i).ok()?, size);
             }
