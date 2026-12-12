@@ -6,6 +6,11 @@ use std::{path::Path, sync::Arc};
 pub(crate) struct ArchiveView {
     listing: ArchiveListing,
     kind: Option<ArchiveKind>,
+    pub(crate) pictures: ListPictures,
+}
+
+#[derive(Default)]
+pub(crate) struct ListPictures {
     pub(crate) selected: Option<usize>,
     pub(crate) image: Option<Arc<RenderImage>>,
     pub(super) busy: bool,
@@ -33,9 +38,7 @@ impl ArchiveView {
         Self {
             listing,
             kind,
-            selected: None,
-            image: None,
-            busy: false,
+            pictures: ListPictures::default(),
         }
     }
 
@@ -50,21 +53,10 @@ impl ArchiveView {
                         .next()
                         .unwrap_or_default()
                         .starts_with("._")
-                    && item.path.rsplit_once('.').is_some_and(|(_, ext)| {
-                        matches!(
-                            ext.to_ascii_lowercase().as_str(),
-                            "jpg"
-                                | "jpeg"
-                                | "png"
-                                | "webp"
-                                | "gif"
-                                | "bmp"
-                                | "tif"
-                                | "tiff"
-                                | "ico"
-                                | "avif"
-                        )
-                    })
+                    && item
+                        .path
+                        .rsplit_once('.')
+                        .is_some_and(|(_, ext)| supported_image(&ext.to_ascii_lowercase()))
             })
     }
     pub(super) fn first(&self) -> Option<usize> {
@@ -85,18 +77,46 @@ fn decode(name: &str, bytes: &[u8]) -> Option<Arc<RenderImage>> {
     crate::media::to_render_image(arke_core::thumbs::decode_thumbnail(bytes, 1600).ok()?)
 }
 
+pub(super) fn folder_picture(entry: &arke_core::Entry) -> bool {
+    !entry.is_dir_like()
+        && !entry.is_link()
+        && !entry.is_cloud_placeholder()
+        && entry.size > 0
+        && entry.size <= arke_core::filetype::MAX_THUMBNAIL_SOURCE
+        && !entry.name.starts_with("._")
+        && supported_image(entry.extension())
+}
+
+fn supported_image(ext: &str) -> bool {
+    matches!(
+        ext,
+        "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "ico" | "avif"
+    )
+}
+
+enum Source {
+    Archive(ArchiveKind, String),
+    Folder(arke_core::Entry),
+}
+
 impl PreviewPane {
-    pub(crate) fn select_archive_image(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(Preview {
-            path,
-            body: PreviewBody::Archive(view),
-            ..
-        }) = &mut self.preview
-        else {
+    pub(crate) fn select_list_image(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(Preview { path, body, .. }) = &mut self.preview else {
             return;
         };
-        let Some(kind) = view.kind else { return };
-        if !view.picture(ix) || (view.selected == Some(ix) && view.image.is_some()) {
+        let (view, entry) = match body {
+            PreviewBody::Archive(a) if a.picture(ix) => (
+                &mut a.pictures,
+                Source::Archive(a.kind.unwrap(), a.listing.items[ix].path.clone()),
+            ),
+            PreviewBody::Folder {
+                entries, pictures, ..
+            } if entries.get(ix).is_some_and(folder_picture) => {
+                (pictures, Source::Folder(entries[ix].clone()))
+            }
+            _ => return,
+        };
+        if view.selected == Some(ix) && view.image.is_some() {
             return;
         }
         view.selected = Some(ix);
@@ -109,16 +129,29 @@ impl PreviewPane {
             return;
         }
         view.busy = true;
-        let name = view.items[ix].path.clone();
+        let fs = self.services.fs.clone();
         let path = path.clone();
         let generation = self.previewer.generation;
         let shell = self.services.shell.clone();
         let (tx, rx) = flume::bounded(1);
-        super::spawn_thread("archive-image", move || {
-            let image = arke_core::archive::preview_member(kind, &path, &name, &|raw| {
-                shell.decode_ansi(raw)
-            })
-            .and_then(|data| decode(&name, &data));
+        super::spawn_thread("preview-list-image", move || {
+            let image = match entry {
+                Source::Archive(kind, name) => {
+                    arke_core::archive::preview_member(kind, &path, &name, &|raw| {
+                        shell.decode_ansi(raw)
+                    })
+                    .and_then(|data| decode(&name, &data))
+                }
+                Source::Folder(file) => match super::load::load_raster(
+                    fs.as_ref(),
+                    shell.as_ref(),
+                    &path.join(file.name.as_ref()),
+                    &file,
+                ) {
+                    super::PreviewData::Image { image, .. } => Some(image),
+                    _ => None,
+                },
+            };
             let _ = tx.send(image);
         });
         cx.spawn(async move |this, cx| {
@@ -127,18 +160,16 @@ impl PreviewPane {
                 if this.previewer.generation != generation {
                     return;
                 }
-                let Some(Preview {
-                    body: PreviewBody::Archive(view),
-                    ..
-                }) = &mut this.preview
-                else {
-                    return;
+                let view = match this.preview.as_mut().map(|p| &mut p.body) {
+                    Some(PreviewBody::Archive(a)) => &mut a.pictures,
+                    Some(PreviewBody::Folder { pictures, .. }) => pictures,
+                    _ => return,
                 };
                 view.busy = false;
                 if let Some(next) = view.selected
                     && next != ix
                 {
-                    this.select_archive_image(next, cx);
+                    this.select_list_image(next, cx);
                 } else {
                     view.image = image;
                     cx.notify();

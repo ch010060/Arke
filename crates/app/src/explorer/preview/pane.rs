@@ -5,7 +5,7 @@
 //! saving the boundary the user dragged.
 
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -878,9 +878,7 @@ impl PreviewPane {
                     text, images, false, select,
                 ))
                 .into_any_element(),
-            PreviewBody::Folder { entries, total } => {
-                Self::folder_list(&preview.path, entries, *total, scroll, None)
-            }
+            PreviewBody::Folder { .. } => Self::folder_list_at(preview, None, scroll, None, None),
             PreviewBody::Document(doc) => super::office::document_body(doc, false, scroll, select),
             PreviewBody::Workbook(view) => {
                 super::office::sheet_grid(view, false, scroll, Some(bars))
@@ -938,26 +936,23 @@ impl PreviewPane {
 
     /// Folder contents. With `cx` the entries are clickable: enter that folder and select the
     /// clicked item.
-    pub(super) fn folder_list(
-        dir: &Path,
-        entries: &Arc<Vec<Entry>>,
-        total: usize,
-        scroll: &gpui::ScrollHandle,
-        cx: Option<&mut Context<Self>>,
-    ) -> AnyElement {
-        Self::folder_list_at(dir, entries, total, None, scroll, cx)
-    }
-
-    /// [`folder_list`](Self::folder_list); `zoom` is Quick Look's text scale (`None` in the
-    /// pane, which keeps the text size around it).
     pub(super) fn folder_list_at(
-        dir: &Path,
-        entries: &Arc<Vec<Entry>>,
-        total: usize,
+        preview: &Preview,
         zoom: Option<f32>,
         scroll: &gpui::ScrollHandle,
+        drag: Option<&ScrollbarDrag>,
         mut cx: Option<&mut Context<Self>>,
     ) -> AnyElement {
+        let PreviewBody::Folder {
+            entries,
+            total,
+            pictures,
+        } = &preview.body
+        else {
+            unreachable!()
+        };
+        let dir = &preview.path;
+        let local = !arke_core::remote::is_remote(dir);
         let scale = zoom.unwrap_or(1.);
         if entries.is_empty() {
             return div()
@@ -976,6 +971,7 @@ impl PreviewPane {
             .map(|(ix, entry)| {
                 let row = div()
                     .id(("preview-row", ix))
+                    .when(pictures.selected == Some(ix), |d| d.bg(theme::wash()))
                     .debug_selector(|| format!("preview-row-{ix}"))
                     .h((theme::s_24() + theme::s_4()) * scale)
                     .px(theme::s_8())
@@ -994,6 +990,14 @@ impl PreviewPane {
                             .child(SharedString::from(Arc::clone(&entry.name))),
                     );
                 match cx.as_deref_mut() {
+                    Some(cx) if local && super::archive_images::folder_picture(entry) => row
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme::wash()))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.select_list_image(ix, cx);
+                        }))
+                        .into_any_element(),
                     Some(cx) => {
                         let dir = dir.to_path_buf();
                         let name = Arc::clone(&entry.name);
@@ -1012,7 +1016,7 @@ impl PreviewPane {
             })
             .collect();
         let more = total.saturating_sub(entries.len());
-        div()
+        let list = div()
             .id("preview-folder")
             .size_full()
             .flex()
@@ -1037,7 +1041,15 @@ impl PreviewPane {
                         ),
                 )
             })
-            .into_any_element()
+            .into_any_element();
+        let list = match drag {
+            Some(drag) => Self::with_preview_scrollbar(list, scroll, drag),
+            None => list,
+        };
+        let Some(ix) = pictures.selected else {
+            return list;
+        };
+        Self::picture_above_list(pictures, entries[ix].name.to_string(), list)
     }
 
     /// Archive contents: dimmed parent folder, name, size.
@@ -1081,7 +1093,9 @@ impl PreviewPane {
                 div()
                     .id(("archive-row", ix))
                     .debug_selector(move || format!("archive-row-{ix}"))
-                    .when(listing.selected == Some(ix), |d| d.bg(theme::wash()))
+                    .when(listing.pictures.selected == Some(ix), |d| {
+                        d.bg(theme::wash())
+                    })
                     .when_some(
                         cx.as_deref_mut().filter(|_| listing.picture(ix)),
                         |d, cx| {
@@ -1089,7 +1103,7 @@ impl PreviewPane {
                                 .hover(|s| s.bg(theme::wash()))
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                     cx.stop_propagation();
-                                    this.select_archive_image(ix, cx);
+                                    this.select_list_image(ix, cx);
                                 }))
                         },
                     )
@@ -1164,11 +1178,19 @@ impl PreviewPane {
             Some(drag) => Self::with_preview_scrollbar(list, scroll, drag),
             None => list,
         };
-        let Some(ix) = listing.selected else {
+        let Some(ix) = listing.pictures.selected else {
             return list;
         };
+        Self::picture_above_list(&listing.pictures, listing.items[ix].path.clone(), list)
+    }
+
+    fn picture_above_list(
+        pictures: &super::archive_images::ListPictures,
+        name: String,
+        list: AnyElement,
+    ) -> AnyElement {
         let picture = div()
-            .id("archive-image")
+            .id("list-image")
             .flex()
             .items_center()
             .justify_center()
@@ -1176,7 +1198,7 @@ impl PreviewPane {
             .min_h_0()
             .min_w_0()
             .flex_1()
-            .child(if let Some(image) = &listing.image {
+            .child(if let Some(image) = &pictures.image {
                 img(image.clone())
                     .size_full()
                     .object_fit(ObjectFit::Contain)
@@ -1184,7 +1206,7 @@ impl PreviewPane {
             } else {
                 div()
                     .text_color(theme::text_subtle())
-                    .child(if listing.busy {
+                    .child(if pictures.busy {
                         "…".to_string()
                     } else {
                         t!("preview.no_preview").into_owned()
@@ -1197,12 +1219,7 @@ impl PreviewPane {
             .flex_col()
             .gap(theme::s_4())
             .child(picture)
-            .child(
-                div()
-                    .truncate()
-                    .text_size(theme::fs_12())
-                    .child(listing.items[ix].path.clone()),
-            )
+            .child(div().truncate().text_size(theme::fs_12()).child(name))
             .child(
                 div()
                     .h(gpui::relative(0.36))
@@ -1372,11 +1389,9 @@ impl PreviewPane {
                 PreviewBody::Archive(listing) => {
                     Self::archive_list_at(listing, None, &scroll, Some(&drag), Some(cx))
                 }
-                PreviewBody::Folder { entries, total } => Self::with_preview_scrollbar(
-                    Self::folder_list(&preview.path, entries, *total, &scroll, Some(cx)),
-                    &scroll,
-                    &drag,
-                ),
+                PreviewBody::Folder { .. } => {
+                    Self::folder_list_at(preview, None, &scroll, Some(&drag), Some(cx))
+                }
                 PreviewBody::Loading(since) => loading_skeleton(*since),
                 _ => div().into_any_element(),
             };
