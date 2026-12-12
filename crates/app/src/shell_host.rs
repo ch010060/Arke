@@ -1294,12 +1294,7 @@ fn spawn_host(spare: bool, learned: Learned) -> Result<Host, SpawnError> {
         Vec::new()
     };
     if spare {
-        // What to warm up with, before anything else.
-        let menus = warming.clone();
-        if let Ok(mut line) = serde_json::to_string(&HostRequest::Warm { menus }) {
-            line.push('\n');
-            let _ = tx.send(line);
-        }
+        request_warmup(&tx, warming.clone());
     }
     Ok(Host {
         generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
@@ -1630,12 +1625,25 @@ fn learn_slow_submenus(known: &mut Vec<String>, timing: &ReadTiming) -> Vec<Stri
     added
 }
 
+fn request_warmup(tx: &flume::Sender<String>, menus: Vec<(PathBuf, bool)>) {
+    if let Ok(mut line) = serde_json::to_string(&HostRequest::Warm { menus }) {
+        line.push('\n');
+        let _ = tx.send(line);
+    }
+}
+
 /// Starts the standby host, which warms itself up. Call from a background thread.
 pub(crate) fn prewarm() {
     if !isolated() {
         return;
     }
-    if let Err(e) = with_host(|_| Ok(())) {
+    if let Err(e) = with_host(|host| {
+        // Skip WARM_WAIT on startup. Never queue speculative file queries ahead of a click.
+        if host.reads == 0 && !host.warm.load(Ordering::Acquire) {
+            request_warmup(&host.tx, Vec::new());
+        }
+        Ok(())
+    }) {
         log::warn!("menu host did not start: {e}");
     }
 }
