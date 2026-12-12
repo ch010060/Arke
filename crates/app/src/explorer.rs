@@ -1444,7 +1444,9 @@ impl Explorer {
         // Background results are handled in order on this foreground task; awaiting doesn't block
         // the UI thread.
         let event_loop = cx.spawn(async move |this, cx| {
+            let mut budget = crate::ui_health::Budget::default();
             while let Ok(event) = events_rx.recv_async().await {
+                budget.before_event().await;
                 if this
                     .update(cx, |this, cx| this.handle_event(event, cx))
                     .is_err()

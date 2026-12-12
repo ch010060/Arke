@@ -176,7 +176,10 @@ impl Explorer {
             AppEvent::LinkTargets { generation, found } => {
                 self.handle_link_targets(generation, found, cx);
             }
-            AppEvent::ShellMenu(event) => self.handle_shell_menu_event(event, cx),
+            AppEvent::ShellMenu(event) => {
+                let _stage = crate::ui_health::Stage::Shell.enter();
+                self.handle_shell_menu_event(event, cx);
+            }
             AppEvent::Tree { node, rel, event } => self.handle_tree_io(node, &rel, event, cx),
             AppEvent::PhotoHeaders { job, batch } => self.photo_headers_arrived(job, batch, cx),
             AppEvent::Dimensions { token, found } => self.dimensions_arrived(token, found, cx),
@@ -184,6 +187,7 @@ impl Explorer {
     }
 
     fn handle_io(&mut self, event: IoEvent, cx: &mut Context<Self>) {
+        let _stage = crate::ui_health::Stage::Listing.enter();
         let current = self.dir_service.current_gen();
         match event {
             IoEvent::Listing {
@@ -215,6 +219,10 @@ impl Explorer {
                 self.showing_cached = cached;
                 if complete {
                     self.refresh_landed(generation, cx);
+                    use crate::ui_health::{Stage, report};
+                    report(Stage::DirectoryRead, timing.enumerate);
+                    report(Stage::DirectorySort, timing.sort);
+                    report(Stage::DirectoryTotal, timing.total);
                     self.last_timing = Some(timing);
                     if self.metrics.first_listing.is_none() {
                         if self.metrics.first_frame.is_some()
