@@ -208,24 +208,22 @@ fn network_collapses_to_its_heading(cx: &mut TestAppContext) {
     let (_ws, cx) = window(cx);
     change(cx, |st| st.net_places = vec![PathBuf::from(r"\\nas\docs")]);
     refresh(cx);
-    let share = format!(
-        "sidebar {}",
-        t!("sidebar.share_label", share = "docs", server = "nas")
-    );
-    assert!(drawn(cx, &share));
+    assert!(drawn(cx, "network-server-nas"));
+    let share = "sidebar docs";
+    assert!(drawn(cx, share));
 
     let at = bounds(cx, "network-header").center();
 
     click(cx, at);
     assert!(collapsed(cx, SidebarSection::Network));
-    assert!(!drawn(cx, &share), "the shares are hidden");
+    assert!(!drawn(cx, share), "the shares are hidden");
     assert!(drawn(cx, "network-header"), "the heading stays");
 
     let at = bounds(cx, "network-header").center();
 
     click(cx, at);
     assert!(!collapsed(cx, SidebarSection::Network));
-    assert!(drawn(cx, &share));
+    assert!(drawn(cx, share));
 }
 
 /// Every section's state is kept on its own, This PC's included.
@@ -270,6 +268,7 @@ fn a_click_during_the_drop_in_still_lands(cx: &mut TestAppContext) {
     fs.insert_many(r"C:\w", 1);
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().push(crate::shell::Place {
+        mapping: None,
         label: "Local Disk (C:)".into(),
         path: PathBuf::from(r"C:\"),
         kind: crate::shell::PlaceKind::Drive {

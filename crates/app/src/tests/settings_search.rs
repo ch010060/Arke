@@ -247,6 +247,11 @@ fn every_page_is_searched(cx: &mut TestAppContext) {
             &[
                 "settings.sidebar_peek",
                 "settings.sidebar_follow",
+                "settings.network_grouped",
+                "settings.network_show_ip",
+                "settings.network_show_count",
+                "settings.network_remember",
+                "settings.network_auto_expand",
                 "settings.recycle_pinned",
             ],
         ),

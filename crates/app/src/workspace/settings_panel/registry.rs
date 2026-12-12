@@ -1000,6 +1000,41 @@ pub(super) static ROWS: &[Row] = &[
     )
     .words(&["this pc", "tree"])
     .holds(on_off!(sidebar_follow)),
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 25),
+        "network-grouped",
+        "settings.network_grouped",
+        tabs_sidebar::network_grouped,
+    )
+    .holds(on_off!(network_grouped)),
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 26),
+        "network-show-ip",
+        "settings.network_show_ip",
+        tabs_sidebar::network_show_ip,
+    )
+    .holds(on_off!(network_show_ip)),
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 27),
+        "network-show-count",
+        "settings.network_show_count",
+        tabs_sidebar::network_show_count,
+    )
+    .holds(on_off!(network_show_count)),
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 28),
+        "network-remember",
+        "settings.network_remember",
+        tabs_sidebar::network_remember,
+    )
+    .holds(on_off!(network_remember)),
+    Row::new(
+        (P::SidebarHome, G::Sidebar, 29),
+        "network-auto-expand",
+        "settings.network_auto_expand",
+        tabs_sidebar::network_auto_expand,
+    )
+    .holds(on_off!(network_auto_expand)),
     // The sections shown and their order are arranged in the sidebar itself (`layout.rs`,
     // R-10): hidden ones come back from its menus, and "Reset all" keeps them as the user's own.
     Row::new(

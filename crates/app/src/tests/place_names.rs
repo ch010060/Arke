@@ -12,7 +12,7 @@ const DRIVE: &str = r"Z:\";
 const SHARE: &str = r"\\nas\docs";
 /// The names the sidebar gives their rows by default.
 const DRIVE_ROW: &str = r"docs (\\nas) (Z:)";
-const SHARE_ROW: &str = "docs (nas)";
+const SHARE_ROW: &str = "docs";
 
 fn change(cx: &mut VisualTestContext, f: impl FnOnce(&mut crate::settings::Settings) + 'static) {
     cx.update(|_, cx| SettingsStore::global(cx).update(cx, |s, cx| s.update(f, cx)));
@@ -49,6 +49,7 @@ fn window_with(
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().extend([
         Place {
+            mapping: None,
             label: "Local Disk (C:)".into(),
             path: PathBuf::from(r"C:\"),
             kind: PlaceKind::Drive {
@@ -57,6 +58,7 @@ fn window_with(
             },
         },
         Place {
+            mapping: None,
             label: r"docs (\\nas) (Z:)".into(),
             path: PathBuf::from(DRIVE),
             kind: PlaceKind::Drive {
@@ -249,7 +251,7 @@ fn escape_keeps_the_old_name(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_network_place_is_renamed_and_forgotten_with_its_name(cx: &mut TestAppContext) {
     let (ws, cx) = window(cx);
-    assert!(sidebar_shows(cx, "docs (nas)"));
+    assert!(sidebar_shows(cx, SHARE_ROW));
     rename(&ws, cx, SHARE, SHARE_ROW, "Team files");
     assert_eq!(
         names(cx),
@@ -265,6 +267,7 @@ fn a_network_place_is_renamed_and_forgotten_with_its_name(cx: &mut TestAppContex
 #[gpui::test]
 fn a_share_with_a_network_shortcut_is_listed_once(cx: &mut TestAppContext) {
     let shortcut = Place {
+        mapping: None,
         label: "Team files".into(),
         path: PathBuf::from(r"\\NAS\Docs"),
         kind: PlaceKind::Drive {
@@ -485,6 +488,7 @@ fn a_disc_menu_has_no_format_or_disk_cleanup(cx: &mut TestAppContext) {
     fs.insert_dir(r"E:\", Vec::new());
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().push(Place {
+        mapping: None,
         label: "DVD Drive (E:)".into(),
         path: PathBuf::from(r"E:\"),
         kind: PlaceKind::Drive {

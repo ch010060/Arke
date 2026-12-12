@@ -29,6 +29,9 @@ use crate::theme;
 use crate::workspace::sidebar_keys::{Expand, NavRow};
 use crate::workspace::{Tooltip, TooltipBelowExt as _, Workspace};
 
+mod network;
+use network::{NetworkRow, group_row};
+
 /// One tree indent level.
 fn tree_indent() -> gpui::Pixels {
     crate::theme::scaled_px(16.)
@@ -58,6 +61,8 @@ type TreeChildren = Option<Rc<[PathBuf]>>;
 pub(crate) struct Tree {
     /// Folders open under This PC and Network.
     open: HashSet<PathBuf>,
+    temporary_closed: HashSet<String>,
+    network_location: std::cell::RefCell<Option<PathBuf>>,
     /// The folders opened under the favorites list (#424): the same folder under This PC opens on
     /// its own, and following the current folder never touches these.
     fav_open: HashSet<PathBuf>,
@@ -321,6 +326,7 @@ impl Sidebar {
         parent: Option<&SharedString>,
         current: Option<&Path>,
         favorite: bool,
+        source: Option<&NetworkRow>,
         out: &mut Vec<AnyElement>,
         cx: &mut Context<Self>,
     ) {
@@ -356,7 +362,9 @@ impl Sidebar {
         };
         // A drive: what the number on the right is, as File Explorer's navigation pane tells.
         let space_tip = space.as_ref().map(|s| s.bytes);
-        let indent = tree_indent() * depth as f32;
+        let level = depth + usize::from(source.is_some());
+        let indent = tree_indent() * level as f32;
+        let root_source = source.filter(|_| depth == 0);
         let key = tree_key(favorite, depth, path);
         if !here
             && let Some(current) = current
@@ -371,7 +379,7 @@ impl Sidebar {
                 .debug_selector(|| format!("sidebar {label}"))
                 // Nesting level, from 0 as AccessKit counts it (UI Automation gets it plus one);
                 // "selected" only on the current row.
-                .aria_level(depth)
+                .aria_level(level)
                 // Rows are drawn one after another; each is read as under its parent's row.
                 .a11y_tree_row(expanded.then_some(&key), parent)
                 .when(here, |d| d.aria_selected(true))
@@ -463,6 +471,11 @@ impl Sidebar {
                         });
                     }),
                 )
+                .when_some(root_source, |d, info| {
+                    let tip = info.unc.to_string_lossy().into_owned();
+                    d.when(!info.connected, |d| d.child(div().flex_none().text_size(theme::fs_12()).text_color(theme::danger()).child(t!("sidebar.network_offline").into_owned())))
+                        .tooltip(crate::workspace::tooltip(tip))
+                })
                 .when_some(space_tip, |d, (free, total)| {
                     d.tooltip(move |_, cx| {
                         let text = t!(
@@ -483,7 +496,7 @@ impl Sidebar {
             move || {
                 let open = Rc::clone(&at);
                 NavRow {
-                    depth: depth + 1,
+                    depth: level + 1,
                     expanded: (!leaf).then_some(expanded),
                     open: Rc::new(move |this, window, cx| {
                         this.open_clicked(
@@ -535,6 +548,7 @@ impl Sidebar {
                         Some(&key),
                         current,
                         favorite,
+                        source,
                         out,
                         cx,
                     );
@@ -664,12 +678,6 @@ impl Sidebar {
             return;
         }
         let start = out.len();
-        for place in places
-            .iter()
-            .filter(|p| matches!(p.kind, PlaceKind::Drive { remote: true, .. }))
-        {
-            self.render_device(place, current, out, cx);
-        }
         // Named first, with the names borrowed rather than copied on every frame: drawing the rows
         // needs `cx` to itself.
         let (shares, remotes) = {
@@ -704,16 +712,118 @@ impl Sidebar {
                 .collect();
             (shares, remotes)
         };
-        for (share, label) in shares {
-            self.render_tree(
-                &share,
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let mut groups = Vec::new();
+        let mut flat = Vec::new();
+        for place in places
+            .iter()
+            .filter(|p| matches!(p.kind, PlaceKind::Drive { remote: true, .. }))
+        {
+            let (unc, connected) = place
+                .mapping
+                .clone()
+                .unwrap_or_else(|| (place.path.clone(), true));
+            let label = crate::place_names::place_label(&settings.place_names, place);
+            let mut row = NetworkRow {
+                path: place.path.clone(),
+                unc,
+                connected,
                 label,
+            };
+            if settings.network_grouped && row.host().is_some() {
+                if let Some(letter) = crate::place_names::drive_letter(&place.path)
+                    && crate::place_names::shown_name(&settings.place_names, &place.path).is_none()
+                    && let Some((head, name)) = row.unc.to_string_lossy().rsplit_once('\\')
+                    && crate::place_names::drive_default_name(place) == format!("{name} ({head})")
+                {
+                    row.label = format!("{name} ({letter}:)");
+                }
+                group_row(&mut groups, row, settings);
+            } else {
+                flat.push(row);
+            }
+        }
+        for (share, label) in shares {
+            let mut row = NetworkRow {
+                path: share.clone(),
+                unc: share,
+                connected: true,
+                label,
+            };
+            if settings.network_grouped && row.host().is_some() {
+                if crate::place_names::shown_name(&settings.place_names, &row.path).is_none()
+                    && let Some(name) = row
+                        .unc
+                        .to_string_lossy()
+                        .trim_end_matches('\\')
+                        .rsplit('\\')
+                        .next()
+                {
+                    row.label = name.to_owned();
+                }
+                group_row(&mut groups, row, settings);
+            } else {
+                flat.push(row);
+            }
+        }
+        let changed = self.tree.network_location.borrow().as_deref() != current;
+        if changed {
+            *self.tree.network_location.borrow_mut() = current.map(Path::to_owned);
+        }
+        let auto = settings.network_auto_expand && changed;
+        let remember = settings.network_remember;
+        let saved = settings.network_collapsed.clone();
+        for group in groups {
+            let closed = if remember {
+                saved.contains(&group.key)
+            } else {
+                self.tree.temporary_closed.contains(&group.key)
+            };
+            let reveal = closed
+                && auto
+                && current.is_some_and(|path| {
+                    group
+                        .rows
+                        .iter()
+                        .any(|row| path.starts_with(&row.path) || path.starts_with(&row.unc))
+                });
+            if reveal {
+                let key = group.key.clone();
+                let sidebar = cx.entity().downgrade();
+                cx.defer(move |cx| {
+                    let _ = sidebar.update(cx, |this, cx| this.set_server_closed(&key, false, cx));
+                });
+            }
+            let key = self.server_heading(&group, closed && !reveal, out, cx);
+            if !closed || reveal {
+                for row in &group.rows {
+                    self.render_tree(
+                        &row.path,
+                        row.label.clone(),
+                        None,
+                        Some(Icon::NetDrive),
+                        0,
+                        Some(&key),
+                        current,
+                        false,
+                        Some(row),
+                        out,
+                        cx,
+                    );
+                }
+            }
+        }
+        for row in flat {
+            self.render_tree(
+                &row.path,
+                row.label,
                 None,
                 Some(Icon::NetDrive),
                 0,
                 None,
                 current,
                 false,
+                None,
                 out,
                 cx,
             );
@@ -728,6 +838,7 @@ impl Sidebar {
                 None,
                 current,
                 false,
+                None,
                 out,
                 cx,
             );
@@ -773,6 +884,7 @@ impl Sidebar {
             None,
             current,
             false,
+            None,
             out,
             cx,
         );
@@ -1315,6 +1427,7 @@ mod tests {
 
     fn place(path: &str, kind: PlaceKind) -> Place {
         Place {
+            mapping: None,
             label: path.to_owned(),
             path: PathBuf::from(path),
             kind,

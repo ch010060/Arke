@@ -409,6 +409,7 @@ fn a_failed_eject_from_home_is_said_on_home(cx: &mut TestAppContext) {
     fs.insert_dir(r"E:\", Vec::new());
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().push(Place {
+        mapping: None,
         label: "USB Drive (E:)".into(),
         path: PathBuf::from(r"E:\"),
         kind: PlaceKind::Drive {

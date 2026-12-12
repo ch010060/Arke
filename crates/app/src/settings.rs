@@ -831,6 +831,15 @@ impl TableTime {
     }
 }
 
+/// Local display metadata. No lookup or connection is made to an alias.
+#[derive(Clone, Debug, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(crate) struct NetworkSource {
+    pub(crate) name: String,
+    pub(crate) ip: String,
+    pub(crate) aliases: Vec<String>,
+}
+
 /// Every setting. Written by serde, read by `settings/read.rs`, which names each one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[expect(
@@ -919,6 +928,13 @@ pub(crate) struct Settings {
     /// only opens where the user opens it (#299). Off for new installs, as in File Explorer
     /// (#416); a settings file that stores a value keeps it.
     pub(crate) sidebar_follow: bool,
+    pub(crate) network_grouped: bool,
+    pub(crate) network_show_ip: bool,
+    pub(crate) network_show_count: bool,
+    pub(crate) network_remember: bool,
+    pub(crate) network_auto_expand: bool,
+    pub(crate) network_sources: std::collections::BTreeMap<String, NetworkSource>,
+    pub(crate) network_collapsed: Vec<String>,
     /// Sidebar sections collapsed to their heading. Before 0.8 only This PC could collapse
     /// (`this_pc_collapsed`, see [`Settings::migrate_this_pc_collapsed`]).
     pub(crate) collapsed_sections: Vec<SidebarSection>,
@@ -1226,6 +1242,13 @@ impl Default for Settings {
             sidebar_collapsed: false,
             sidebar_peek: false,
             sidebar_follow: false,
+            network_grouped: true,
+            network_show_ip: true,
+            network_show_count: true,
+            network_remember: true,
+            network_auto_expand: true,
+            network_sources: Default::default(),
+            network_collapsed: Vec::new(),
             collapsed_sections: Vec::new(),
             hidden_sections: Vec::new(),
             sidebar_order: Vec::new(),
@@ -2782,11 +2805,13 @@ mod tests {
         use crate::shell::{KnownFolder, Place, PlaceKind};
         let places = vec![
             Place {
+                mapping: None,
                 label: "User".into(),
                 path: PathBuf::from(r"C:\home"),
                 kind: PlaceKind::Folder(KnownFolder::Profile),
             },
             Place {
+                mapping: None,
                 label: "Desktop".into(),
                 path: PathBuf::from(r"C:\home\Desktop"),
                 kind: PlaceKind::Folder(KnownFolder::Desktop),

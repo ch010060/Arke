@@ -314,10 +314,38 @@ fn reconnect_drive(letter: char) -> std::io::Result<()> {
 /// drive (`ERROR_CONNECTION_UNAVAIL`) still gets its name. Call from a background thread.
 /// `None` when unknown, so the caller falls back to the generic "Network Drive".
 pub fn mapped_drive_label(letter: char) -> Option<String> {
-    let (target, _) = drive_target(letter)?;
-    let unc = target.to_string_lossy().into_owned();
-    let custom = explorer_custom_label(&unc);
-    format_mapped_label(&unc, custom.as_deref())
+    mapped_drive_info(letter).map(|info| info.0)
+}
+
+/// Query the local workstation only. Never open the share to determine its status.
+pub fn mapped_drive_info(letter: char) -> Option<(String, PathBuf, bool)> {
+    use windows::Win32::NetworkManagement::NetManagement::{
+        NetApiBufferFree, NetUseGetInfo, USE_DISCONN, USE_INFO_1, USE_NETERR,
+    };
+    let (target, mut connected) = drive_target(letter)?;
+    let unc = target.to_string_lossy();
+    let label = format_mapped_label(&unc, explorer_custom_label(&unc).as_deref())?;
+    let local = wide(format!("{letter}:"));
+    let mut buffer = std::ptr::null_mut();
+    // SAFETY: null server selects this computer. The local name is NUL terminated,
+    // and level 1 returns a USE_INFO_1 owned by NetAPI until NetApiBufferFree.
+    unsafe {
+        if NetUseGetInfo(
+            PCWSTR::null(),
+            PCWSTR(local.as_ptr()),
+            1,
+            Some(&raw mut buffer),
+        ) == 0
+            && !buffer.is_null()
+        {
+            let status = (*buffer.cast::<USE_INFO_1>()).ui1_status;
+            connected &= !matches!(status, USE_DISCONN | USE_NETERR);
+        }
+        if !buffer.is_null() {
+            NetApiBufferFree(Some(buffer.cast()));
+        }
+    }
+    Some((label, target, connected))
 }
 
 /// Drive name the user set in File Explorer
