@@ -817,9 +817,15 @@ fn network_groups_combine_aliases_and_keep_offline_rows(cx: &mut TestAppContext)
     assert!(!shows(cx, "data (D:)") && !shows(cx, "data (I:)"));
     assert!(shows(cx, "data (G:)"));
     cx.update(|_, cx| {
-        SettingsStore::global(cx).update(cx, |s, cx| {
-            assert!(s.settings.network_collapsed.iter().any(|v| v == "nas"));
-        })
+        let current = &SettingsStore::global(cx).read(cx).settings;
+        let json = serde_json::to_vec(current).unwrap();
+        let restored: crate::settings::Settings = serde_json::from_slice(&json).unwrap();
+        assert_eq!(restored.network_collapsed, ["nas"]);
+        assert_eq!(restored.network_sources, current.network_sources);
+        assert!(
+            restored.network_grouped && restored.network_auto_expand && restored.network_remember
+        );
+        assert!(restored.network_show_ip && restored.network_show_count);
     });
     open(&ws, cx, r"D:\");
     refresh(cx);
