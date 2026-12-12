@@ -133,6 +133,7 @@ mod tests {
         ]
         .into_iter()
         .map(|(label, kind)| Place {
+            mapping: None,
             label: label.into(),
             path: PathBuf::from(r"C:\Users\me").join(label),
             kind: PlaceKind::Folder(kind),

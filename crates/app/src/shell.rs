@@ -564,6 +564,8 @@ fn cloud_failures(failed: &[(String, OsError)]) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Place {
+    /// UNC target and local redirector status, captured during background enumeration.
+    pub(crate) mapping: Option<(PathBuf, bool)>,
     pub(crate) label: String,
     pub(crate) path: PathBuf,
     pub(crate) kind: PlaceKind,

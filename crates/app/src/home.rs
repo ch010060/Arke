@@ -1997,6 +1997,7 @@ mod tests {
 
     fn place(label: &str, path: &str, kind: PlaceKind) -> Place {
         Place {
+            mapping: None,
             label: label.into(),
             path: PathBuf::from(path),
             kind,

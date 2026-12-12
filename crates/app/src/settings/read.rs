@@ -100,6 +100,8 @@ settings! {
         search_history search_network search_network_auto search_network_excluded
         search_skipped_drives search_excluded net_places net_places_removed remote_places
         insecure_http place_names favorite_names sidebar_collapsed sidebar_peek sidebar_follow
+        network_grouped network_show_ip network_show_count network_remember network_auto_expand
+        network_sources network_collapsed
         layout_tip_seen font background_image background_opacity ui_scale sidebar_width
         sidebar_split show_hidden show_extensions show_thumbnails network_thumbnails
         sort_descending default_icon_size remember_folder_views keep_running open_folders_in_arke

@@ -44,6 +44,7 @@ fn window_following<'a>(
     });
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().push(Place {
+        mapping: None,
         label: "Local Disk (C:)".into(),
         path: PathBuf::from(r"C:\"),
         kind: PlaceKind::Drive {
@@ -647,6 +648,7 @@ fn a_drives_usage_bar_stays_inside_its_row(cx: &mut TestAppContext) {
     use crate::settings::Density;
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().push(Place {
+        mapping: None,
         label: "Local Disk (C:)".into(),
         path: PathBuf::from(r"C:\"),
         kind: PlaceKind::Drive {
@@ -765,4 +767,75 @@ fn a_rescan_reads_the_folder_in_the_tree_again(cx: &mut TestAppContext) {
     fs.emit(Path::new(r"C:\work"), &arke_core::fs::WatchEvent::Rescan);
     settle(cx, "reports leaves the tree", |cx| !shows(cx, "reports"));
     assert_eq!(listed(&ws, cx, r"C:\work"), Some(Vec::new()));
+}
+
+#[gpui::test]
+fn network_groups_combine_aliases_and_keep_offline_rows(cx: &mut TestAppContext) {
+    let shell = Arc::new(FakeShell::default());
+    for (letter, server, connected) in [
+        ('D', "NAS", true),
+        ('G', "other", true),
+        ('I', "192.0.2.1", false),
+    ] {
+        shell.extra_places.lock().push(Place {
+            mapping: Some((PathBuf::from(format!(r"\\{server}\data")), connected)),
+            label: format!(r"data (\\{server}) ({letter}:)"),
+            path: PathBuf::from(format!(r"{letter}:\")),
+            kind: PlaceKind::Drive {
+                remote: true,
+                space: None,
+            },
+        });
+    }
+    cx.update(|cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(
+                |st| {
+                    st.network_sources.insert(
+                        "nas".into(),
+                        crate::settings::NetworkSource {
+                            name: "Server".into(),
+                            ip: "192.0.2.1".into(),
+                            aliases: Vec::new(),
+                        },
+                    );
+                },
+                cx,
+            )
+        })
+    });
+    let disk = fs();
+    disk.insert_dir(r"D:\", Vec::new());
+    let (ws, cx) = setup_workspace_with(cx, disk, shell, r"C:\");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "drives", |v| v.places.len() >= 4);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1100.)));
+    refresh(cx);
+    assert!(shows(cx, "data (D:)") && shows(cx, "data (I:)"));
+    click_drawn(cx, "network-server-nas");
+    refresh(cx);
+    assert!(!shows(cx, "data (D:)") && !shows(cx, "data (I:)"));
+    assert!(shows(cx, "data (G:)"));
+    cx.update(|_, cx| {
+        let current = &SettingsStore::global(cx).read(cx).settings;
+        let json = serde_json::to_vec(current).unwrap();
+        let restored: crate::settings::Settings = serde_json::from_slice(&json).unwrap();
+        assert_eq!(restored.network_collapsed, ["nas"]);
+        assert_eq!(restored.network_sources, current.network_sources);
+        assert!(
+            restored.network_grouped && restored.network_auto_expand && restored.network_remember
+        );
+        assert!(restored.network_show_ip && restored.network_show_count);
+    });
+    open(&ws, cx, r"D:\");
+    refresh(cx);
+    assert!(shows(cx, "data (D:)"), "navigation expands the source");
+    cx.update(|_, cx| {
+        SettingsStore::global(cx).update(cx, |s, cx| {
+            assert!(s.settings.network_collapsed.is_empty());
+            s.update(|st| st.network_grouped = false, cx);
+        })
+    });
+    refresh(cx);
+    assert!(shows(cx, r"data (\\NAS) (D:)"));
 }

@@ -2195,6 +2195,7 @@ fn the_collapsed_sidebar_has_pins_and_drives(cx: &mut TestAppContext) {
     fs.insert_many(r"C:\work", 1);
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().push(crate::shell::Place {
+        mapping: None,
         label: "Local Disk (C:)".into(),
         path: p(r"C:\"),
         kind: crate::shell::PlaceKind::Drive {
@@ -2453,6 +2454,7 @@ fn sidebar_with_tabs(
         .extra_places
         .lock()
         .extend((b'D'..=b'K').map(|letter| crate::shell::Place {
+            mapping: None,
             label: format!("Disk ({}:)", letter as char),
             path: PathBuf::from(format!(r"{}:\", letter as char)),
             kind: crate::shell::PlaceKind::Drive {

@@ -108,6 +108,61 @@ pub(super) fn sidebar_peek(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyE
     )
 }
 
+pub(super) fn network_grouped(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::NetDrive,
+        t!("settings.network_grouped"),
+        None,
+        switch("network-grouped", p.s.network_grouped, |st| {
+            st.network_grouped = !st.network_grouped
+        }),
+    )
+}
+
+pub(super) fn network_show_ip(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::NetDrive,
+        t!("settings.network_show_ip"),
+        None,
+        switch("network-show-ip", p.s.network_show_ip, |st| {
+            st.network_show_ip = !st.network_show_ip
+        }),
+    )
+}
+
+pub(super) fn network_show_count(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::NetDrive,
+        t!("settings.network_show_count"),
+        None,
+        switch("network-show-count", p.s.network_show_count, |st| {
+            st.network_show_count = !st.network_show_count
+        }),
+    )
+}
+
+pub(super) fn network_remember(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::NetDrive,
+        t!("settings.network_remember"),
+        None,
+        switch("network-remember", p.s.network_remember, |st| {
+            st.network_remember = !st.network_remember
+        }),
+    )
+}
+
+pub(super) fn network_auto_expand(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
+    card(
+        Icon::NetDrive,
+        t!("settings.network_auto_expand"),
+        None,
+        switch("network-auto-expand", p.s.network_auto_expand, |st| {
+            st.network_auto_expand = !st.network_auto_expand
+        }),
+    )
+}
+
 pub(super) fn sidebar_follow(p: &Page<'_>, _: &mut Context<SettingsPanel>) -> AnyElement {
     card(
         Icon::Subfolders,

@@ -1555,6 +1555,72 @@ settings.sidebar_peek:
   ru: "Открывать свернутую боковую панель при наведении указателя"
   fr: "Ouvrir la barre latérale réduite quand le pointeur reste dessus"
   ko: "포인터를 올리면 접힌 사이드바 열기"
+sidebar.network_offline:
+  en: Offline
+  zh-TW: 離線
+  zh-CN: 离线
+  de: Offline
+  es: Sin conexión
+  pt-BR: Desconectado
+  ja: オフライン
+  ru: Не в сети
+  fr: Hors ligne
+  ko: 오프라인
+settings.network_grouped:
+  en: Group network shares by server
+  zh-TW: 依伺服器分組網路共用項目
+  zh-CN: 按服务器分组网络共享
+  de: Netzwerkfreigaben nach Server gruppieren
+  es: Agrupar recursos compartidos por servidor
+  pt-BR: Agrupar compartilhamentos por servidor
+  ja: サーバーごとに共有をグループ化
+  ru: Группировать сетевые ресурсы по серверу
+  fr: Grouper les partages par serveur
+  ko: 서버별로 네트워크 공유 그룹화
+settings.network_show_ip:
+  en: Show server IP address
+  zh-TW: 顯示伺服器 IP 位址
+  zh-CN: 显示服务器 IP 地址
+  de: IP-Adresse des Servers anzeigen
+  es: Mostrar la dirección IP del servidor
+  pt-BR: Mostrar IP do servidor
+  ja: サーバーの IP アドレスを表示
+  ru: Показывать IP-адрес сервера
+  fr: Afficher l’adresse IP du serveur
+  ko: 서버 IP 주소 표시
+settings.network_show_count:
+  en: Show share count
+  zh-TW: 顯示群組項目數量
+  zh-CN: 显示分组项目数量
+  de: Anzahl der Freigaben anzeigen
+  es: Mostrar el número de recursos compartidos
+  pt-BR: Mostrar quantidade de compartilhamentos
+  ja: 共有数を表示
+  ru: Показывать число ресурсов
+  fr: Afficher le nombre de partages
+  ko: 공유 개수 표시
+settings.network_remember:
+  en: Remember collapsed servers
+  zh-TW: 記住伺服器群組收合狀態
+  zh-CN: 记住服务器分组折叠状态
+  de: Eingeklappte Server merken
+  es: Recordar servidores contraídos
+  pt-BR: Lembrar servidores recolhidos
+  ja: サーバーの折りたたみ状態を記憶
+  ru: Запоминать свёрнутые серверы
+  fr: Mémoriser les serveurs réduits
+  ko: 접힌 서버 기억
+settings.network_auto_expand:
+  en: Expand the current server automatically
+  zh-TW: 自動展開目前所在的伺服器群組
+  zh-CN: 自动展开当前服务器分组
+  de: Aktuellen Server automatisch aufklappen
+  es: Expandir el servidor actual automáticamente
+  pt-BR: Expandir o servidor atual automaticamente
+  ja: 現在のサーバーを自動展開
+  ru: Автоматически раскрывать текущий сервер
+  fr: Développer automatiquement le serveur actuel
+  ko: 현재 서버 자동 펼치기
 settings.sidebar_follow:
   en: Open This PC to the current folder
   zh-TW: 此電腦跟著目前資料夾展開

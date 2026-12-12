@@ -724,6 +724,7 @@ impl Shell for WinShell {
                     t!(label).into_owned()
                 };
                 places.push(Place {
+                    mapping: None,
                     label,
                     path,
                     kind: PlaceKind::Folder(known),
@@ -735,6 +736,7 @@ impl Shell for WinShell {
         let cloud = crate::cloud_places::pick(&roots, &pinned);
         log_cloud_folders(&roots, &pinned, &cloud);
         places.extend(cloud.into_iter().map(|(label, path)| Place {
+            mapping: None,
             label,
             path,
             kind: PlaceKind::Cloud,
@@ -768,6 +770,7 @@ impl Shell for WinShell {
             // Labels for fixed drives, and for removable ones that just answered with their media
             // (an empty slot was left out above, so reading it asks for nothing, #315); network
             // or optical drives can block or ask for media.
+            let mut mapping = None;
             let (label, remote) = match drive_type {
                 DRIVE_REMOVABLE if floppy => (t!("drive.floppy").into_owned(), false),
                 DRIVE_FIXED => (
@@ -776,7 +779,11 @@ impl Shell for WinShell {
                 ),
                 DRIVE_REMOTE => (
                     // Like File Explorer: custom label or "share (\\server)"; no network access
-                    crate::platform::windows::net::mapped_drive_label(letter)
+                    crate::platform::windows::net::mapped_drive_info(letter)
+                        .map(|(label, target, connected)| {
+                            mapping = Some((target, connected));
+                            label
+                        })
                         .unwrap_or_else(|| t!("drive.network").into_owned()),
                     true,
                 ),
@@ -794,6 +801,7 @@ impl Shell for WinShell {
             }
             .or(removable_space);
             places.push(Place {
+                mapping,
                 label: format!("{label} ({letter}:)"),
                 path: PathBuf::from(root),
                 kind: PlaceKind::Drive { remote, space },
@@ -3173,6 +3181,7 @@ fn expand_env(text: &str) -> String {
 /// The place of the WSL distro `name`.
 fn wsl_place(name: String) -> Place {
     Place {
+        mapping: None,
         path: PathBuf::from(format!(r"\\wsl.localhost\{name}")),
         label: name,
         kind: PlaceKind::Wsl,
@@ -3402,6 +3411,7 @@ fn read_network_shortcuts(
         };
         let label = entry.file_name().to_string_lossy().into_owned();
         found.push(Place {
+            mapping: None,
             label,
             path: target,
             kind: PlaceKind::Drive {

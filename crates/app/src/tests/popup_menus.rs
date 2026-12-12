@@ -674,11 +674,13 @@ fn the_path_bar_lists_the_drives_before_the_first_segment(cx: &mut TestAppContex
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().extend([
         Place {
+            mapping: None,
             label: "Documents".into(),
             path: std::path::PathBuf::from(r"C:\home\Documents"),
             kind: PlaceKind::Folder(KnownFolder::Documents),
         },
         Place {
+            mapping: None,
             label: "Local Disk (C:)".into(),
             path: std::path::PathBuf::from(r"C:\"),
             kind: PlaceKind::Drive {
@@ -687,6 +689,7 @@ fn the_path_bar_lists_the_drives_before_the_first_segment(cx: &mut TestAppContex
             },
         },
         Place {
+            mapping: None,
             label: "Data (D:)".into(),
             path: std::path::PathBuf::from(r"D:\"),
             kind: PlaceKind::Drive {

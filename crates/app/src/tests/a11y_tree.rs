@@ -129,6 +129,7 @@ fn window_following(
     fs.insert_many(r"C:\w", 3);
     let shell = Arc::new(FakeShell::default());
     shell.extra_places.lock().push(crate::shell::Place {
+        mapping: None,
         label: "Local Disk (C:)".to_owned(),
         path: PathBuf::from(r"C:\"),
         kind: crate::shell::PlaceKind::Drive {
@@ -2561,4 +2562,23 @@ fn the_page_of_a_folder_that_cant_be_opened_has_the_keyboard(cx: &mut TestAppCon
         ["ListBox", "ListBoxOption"].contains(&on.0.as_str()),
         "back on the list: {on:?}"
     );
+}
+
+#[gpui::test]
+fn network_group_is_the_accessible_parent_of_its_shares(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.net_places = vec![PathBuf::from(r"\\nas\docs")], cx)
+        })
+    });
+    let t = tree_with_here(cx);
+    let (key, _) = t["nodes"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .find(|(_, n)| role(n) == "TreeItem" && label(n) == "docs")
+        .expect("share");
+    let parent = &t["nodes"][parent_key(&t, key).expect("server")];
+    assert_eq!((role(parent), label(parent)), ("TreeItem", "nas"));
 }
