@@ -1042,18 +1042,20 @@ impl PreviewPane {
 
     /// Archive contents: dimmed parent folder, name, size.
     pub(super) fn archive_list(
-        listing: &ArchiveListing,
+        listing: &super::archive_images::ArchiveView,
         scroll: &gpui::ScrollHandle,
     ) -> AnyElement {
-        Self::archive_list_at(listing, None, scroll)
+        Self::archive_list_at(listing, None, scroll, None, None)
     }
 
     /// [`archive_list`](Self::archive_list); `zoom` is Quick Look's text scale (`None` in the
     /// pane, which keeps the text size around it).
     pub(super) fn archive_list_at(
-        listing: &ArchiveListing,
+        listing: &super::archive_images::ArchiveView,
         zoom: Option<f32>,
         scroll: &gpui::ScrollHandle,
+        drag: Option<&ScrollbarDrag>,
+        mut cx: Option<&mut Context<Self>>,
     ) -> AnyElement {
         let scale = zoom.unwrap_or(1.);
         let rows: Vec<AnyElement> = listing
@@ -1078,6 +1080,19 @@ impl PreviewPane {
                 };
                 div()
                     .id(("archive-row", ix))
+                    .debug_selector(move || format!("archive-row-{ix}"))
+                    .when(listing.selected == Some(ix), |d| d.bg(theme::wash()))
+                    .when_some(
+                        cx.as_deref_mut().filter(|_| listing.picture(ix)),
+                        |d, cx| {
+                            d.cursor_pointer()
+                                .hover(|s| s.bg(theme::wash()))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.select_archive_image(ix, cx);
+                                }))
+                        },
+                    )
                     .h((theme::s_24() + theme::s_4()) * scale)
                     .px(theme::s_8())
                     .flex()
@@ -1117,7 +1132,7 @@ impl PreviewPane {
             .collect();
         let shown = listing.items.len();
         let more = (listing.files + listing.dirs).saturating_sub(shown);
-        div()
+        let list = div()
             .id("preview-archive")
             .size_full()
             .flex()
@@ -1144,6 +1159,57 @@ impl PreviewPane {
                         }),
                 )
             })
+            .into_any_element();
+        let list = match drag {
+            Some(drag) => Self::with_preview_scrollbar(list, scroll, drag),
+            None => list,
+        };
+        let Some(ix) = listing.selected else {
+            return list;
+        };
+        let picture = div()
+            .id("archive-image")
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .min_h_0()
+            .min_w_0()
+            .flex_1()
+            .child(if let Some(image) = &listing.image {
+                img(image.clone())
+                    .size_full()
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element()
+            } else {
+                div()
+                    .text_color(theme::text_subtle())
+                    .child(if listing.busy {
+                        "…".to_string()
+                    } else {
+                        t!("preview.no_preview").into_owned()
+                    })
+                    .into_any_element()
+            });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(theme::s_4())
+            .child(picture)
+            .child(
+                div()
+                    .truncate()
+                    .text_size(theme::fs_12())
+                    .child(listing.items[ix].path.clone()),
+            )
+            .child(
+                div()
+                    .h(gpui::relative(0.36))
+                    .flex_none()
+                    .min_h_0()
+                    .child(list),
+            )
             .into_any_element()
     }
 
@@ -1303,11 +1369,9 @@ impl PreviewPane {
                 Rc::clone(&self.previewer.scrollbar),
             );
             let list = match &preview.body {
-                PreviewBody::Archive(listing) => Self::with_preview_scrollbar(
-                    Self::archive_list(listing, &scroll),
-                    &scroll,
-                    &drag,
-                ),
+                PreviewBody::Archive(listing) => {
+                    Self::archive_list_at(listing, None, &scroll, Some(&drag), Some(cx))
+                }
                 PreviewBody::Folder { entries, total } => Self::with_preview_scrollbar(
                     Self::folder_list(&preview.path, entries, *total, &scroll, Some(cx)),
                     &scroll,

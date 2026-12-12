@@ -63,6 +63,7 @@ use rust_i18n::t;
 use super::{AppEvent, Explorer, kind_icon, spawn_thread};
 use office::{SlidesView, WorkbookView};
 
+mod archive_images;
 mod folder_total;
 mod load;
 mod office;
@@ -213,7 +214,7 @@ pub(crate) enum PreviewBody {
     /// the source as written; they arrive after the text.
     Markdown(Arc<arke_core::markdown::Doc>, MdImages),
     /// Archive contents
-    Archive(Arc<ArchiveListing>),
+    Archive(archive_images::ArchiveView),
     /// Folder contents (folders first, natural name order) and total count
     Folder {
         entries: Arc<Vec<Entry>>,

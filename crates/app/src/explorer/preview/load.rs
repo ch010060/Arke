@@ -880,6 +880,14 @@ impl PreviewPane {
         }
         match self.preview.take() {
             Some(Preview {
+                body: PreviewBody::Archive(mut view),
+                ..
+            }) => {
+                if let Some(image) = view.image.take() {
+                    crate::media::drop_image_later(image, cx);
+                }
+            }
+            Some(Preview {
                 body: PreviewBody::Image { image, .. },
                 ..
             }) => crate::media::drop_image_later(image, cx),
@@ -1002,7 +1010,9 @@ impl PreviewPane {
                 PreviewData::Markdown(doc) => {
                     PreviewBody::Markdown(Arc::new(doc), MdImages::default())
                 }
-                PreviewData::Archive(listing) => PreviewBody::Archive(Arc::new(listing)),
+                PreviewData::Archive(listing) => PreviewBody::Archive(
+                    super::archive_images::ArchiveView::new(listing, &preview.path),
+                ),
                 PreviewData::Folder { entries, total } => PreviewBody::Folder {
                     entries: Arc::new(entries),
                     total,
@@ -1016,6 +1026,14 @@ impl PreviewPane {
                 PreviewData::Nothing => PreviewBody::Nothing,
             };
             cx.notify();
+        }
+        if let Some(Preview {
+            body: PreviewBody::Archive(view),
+            ..
+        }) = &self.preview
+            && let Some(ix) = view.first()
+        {
+            self.select_archive_image(ix, cx);
         }
         // The folder's contents are in: its total size, which takes longer, is worked out now.
         if folder {

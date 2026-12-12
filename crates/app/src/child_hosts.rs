@@ -2,9 +2,6 @@
 //! video player hosts. The menu and thumbnail hosts keep shell extensions and decoders out of
 //! Arke on Windows; other systems have neither host.
 
-#[cfg(windows)]
-use std::time::Duration;
-
 use crate::video_host;
 #[cfg(windows)]
 use crate::{platform, shell_host, thumb_host};
@@ -57,10 +54,7 @@ pub(crate) fn run_shell_host() -> bool {
 pub(crate) fn prewarm_shell_host() {
     let _ = std::thread::Builder::new()
         .name("shell-host-prewarm".into())
-        .spawn(|| {
-            std::thread::sleep(Duration::from_secs(1));
-            shell_host::prewarm();
-        });
+        .spawn(shell_host::prewarm);
 }
 
 /// There is no thumbnail host here: never this process's job.

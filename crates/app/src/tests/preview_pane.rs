@@ -3,6 +3,54 @@
 use super::*;
 use crate::explorer::{PreviewBody, PreviewData};
 
+#[gpui::test]
+fn archive_images_switch_in_both_previews(cx: &mut TestAppContext) {
+    use std::io::Write;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().to_str().unwrap();
+    let path = temp.path().join("pictures.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for n in 1..=2 {
+        zip.start_file(format!("{n}.png"), zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(n * 8, 6)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        zip.write_all(bytes.get_ref()).unwrap();
+    }
+    drop(zip.finish().unwrap());
+    let fs = FakeFs::new();
+    let data = std::fs::read(&path).unwrap();
+    fs.insert_dir(dir, vec![file("pictures.zip", data.len() as u64)]);
+    fs.set_content(&path, data);
+    let (view, cx) = setup(cx, fs, Arc::default(), dir);
+    wait_until(cx, &view, "load", loaded(dir));
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("down");
+    let shown = |ix| move |v: &Explorer, cx: &App| matches!(v.preview.read(cx).shown().map(|p| &p.body), Some(PreviewBody::Archive(a)) if a.selected == Some(ix) && a.image.is_some());
+    wait_until_app(cx, &view, "automatic cover", shown(0));
+    click_drawn(cx, "archive-row-1");
+    wait_until_app(cx, &view, "pane second image", shown(1));
+    cx.simulate_keystrokes("space");
+    cx.run_until_parked();
+    assert!(view.update(cx, |v, _| v.quick_look.open));
+    click_drawn(cx, "archive-row-0");
+    wait_until_app(cx, &view, "quick look first image", shown(0));
+    click_drawn(cx, "archive-row-1");
+    wait_until_app(cx, &view, "quick look second image", shown(1));
+    view.update(cx, |v, cx| {
+        v.preview.update(cx, |pane, cx| {
+            pane.select_archive_image(0, cx);
+            pane.select_archive_image(1, cx);
+        });
+    });
+    wait_until_app(cx, &view, "last selection wins", shown(1));
+}
+
 /// The preview pane shows the selection, not the keyboard cursor: once nothing is selected
 /// (Esc here), it goes back to its empty state.
 #[gpui::test]

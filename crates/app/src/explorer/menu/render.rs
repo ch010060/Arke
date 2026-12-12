@@ -13,6 +13,38 @@ use rust_i18n::t;
 
 use super::access::{Cues, button_key, button_text_access, click_command, drawn_text};
 use super::{ContextMenu, LEVEL_STRIDE, LevelPopup, MenuCommand, MenuEntry, MenuItem};
+
+// Shell extensions can abbreviate names before Arke receives the label. Keep the
+// original command intact and show the actual source name, never a guessed destination.
+fn menu_hint(label: &str, targets: &[(std::path::PathBuf, bool)]) -> Option<String> {
+    if (label.contains("...") || label.contains('…'))
+        && let [(path, false)] = targets
+        && let Some(name) = path.file_name()
+    {
+        return Some(format!("{label}\n📄 {}", name.to_string_lossy()));
+    }
+    (label.chars().count() >= 32).then(|| label.to_owned())
+}
+
+#[cfg(test)]
+mod hint_tests {
+    use super::menu_hint;
+
+    #[test]
+    fn abbreviated_commands_show_only_the_actual_single_file() {
+        let file = ("dir/完整檔案名稱.zip".into(), false);
+        let files = std::slice::from_ref(&file);
+        assert_eq!(menu_hint("開啟", files), None);
+        assert_eq!(
+            menu_hint("解壓縮到 完...稱", files).unwrap(),
+            "解壓縮到 完...稱\n📄 完整檔案名稱.zip"
+        );
+        assert!(menu_hint("解壓縮到 完…稱", files).is_some());
+        assert_eq!(menu_hint("解壓縮...", &[file.clone(), file]), None);
+        let long = "長".repeat(60);
+        assert_eq!(menu_hint(&long, &[]), Some(long));
+    }
+}
 use crate::a11y::A11yExt as _;
 use crate::assets::Icon;
 use crate::explorer::Explorer;
@@ -230,6 +262,14 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let level = path.len();
+        // The panel sizes to its contents. Leave space for shadows and adjacent levels.
+        let max_w = window
+            .display(cx)
+            .map_or(theme::scaled_px(420.), |display| {
+                (display.bounds().size.width * 0.8)
+                    .min(theme::scaled_px(960.))
+                    .max(theme::scaled_px(240.))
+            });
         let shows = |m: &&ContextMenu| m.serial == serial && m.open.starts_with(path);
         let pinned = SettingsStore::global(cx)
             .read(cx)
@@ -243,7 +283,7 @@ impl Explorer {
             .join(".");
         if let Some(menu) = self.context_menu.open.as_ref().filter(shows) {
             // Fades in; replays when switching submenus.
-            let panel = Self::render_menu_panel(menu, level, &pinned, max_h, cx);
+            let panel = Self::render_menu_panel(menu, level, &pinned, max_h, max_w, cx);
             return Some(
                 panel
                     .with_animation(
@@ -262,7 +302,7 @@ impl Explorer {
             .filter(shows)?;
         // Dismissed: presses already go to what is below while it fades.
         crate::popup::pass_mouse_through(window);
-        let panel = Self::render_menu_panel(ghost, level, &pinned, max_h, cx);
+        let panel = Self::render_menu_panel(ghost, level, &pinned, max_h, max_w, cx);
         Some(crate::motion::leave(
             panel,
             ElementId::Name(format!("menu-{serial}-{id}-leave").into()),
@@ -278,6 +318,7 @@ impl Explorer {
         level: usize,
         pinned: &[String],
         max_h: Pixels,
+        max_w: Pixels,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let entries = menu.level(level);
@@ -337,7 +378,7 @@ impl Explorer {
             .when(level == 0, |d| d.aria_label(t!("a11y.context_menu")))
             .occlude()
             .min_w(crate::theme::scaled_px(240.))
-            .max_w(crate::theme::scaled_px(420.))
+            .max_w(max_w)
             .max_h(max_h)
             .flex()
             .flex_col()
@@ -660,6 +701,9 @@ impl Explorer {
         });
         div()
             .id(("menu-item", key))
+            .when_some(menu_hint(&label, &menu.targets), |d, hint| {
+                d.tooltip(crate::workspace::tooltip(hint))
+            })
             .a11y_menu_item(label.clone(), enabled, checked, highlighted)
             .when(submenu, |d| {
                 d.a11y_open_close(

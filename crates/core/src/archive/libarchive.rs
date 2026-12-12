@@ -390,6 +390,25 @@ fn volumes_for(kind: ArchiveKind, path: &Path) -> Vec<PathBuf> {
     }
 }
 
+/// Read a regular RAR member using the same normalized names as the listing.
+pub(super) fn preview(
+    path: &Path,
+    name: &str,
+    decode: &dyn Fn(&[u8]) -> String,
+) -> Option<Vec<u8>> {
+    let kind = ArchiveKind::Rar;
+    let mut reader = Reader::open(api()?, kind, &volumes_for(kind, path), decode).ok()?;
+    while let Some(header) = reader.next(kind).ok()? {
+        if header.kind == EntryType::File && display_name(&header.name, decode) == name {
+            if header.encrypted {
+                return None;
+            }
+            return super::bounded_member(reader, header.size);
+        }
+    }
+    None
+}
+
 /// Lists entries, stopping at item `max` (a solid RAR has to decode to skip, so the rest is not
 /// read just for totals).
 pub(super) fn list(

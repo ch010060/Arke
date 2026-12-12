@@ -567,6 +567,7 @@ fn missing_shelf_items_are_marked_and_skipped(cx: &mut TestAppContext) {
 /// every window; double clicking the edge goes back to the automatic width.
 #[gpui::test]
 fn dragging_the_preview_edge_resizes_and_saves_it(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::prefs::set_preview_width(None, cx));
     use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point, px};
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", vec![file("a.pdf", 100)]);

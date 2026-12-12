@@ -1038,9 +1038,13 @@ impl PreviewPane {
             }
             PreviewBody::Loading(_) | PreviewBody::Folder { .. } | PreviewBody::Archive(_) => {
                 let body = match &preview.body {
-                    PreviewBody::Archive(listing) => {
-                        Self::archive_list_at(listing, Some(zoom), &self.previewer.look_scroll)
-                    }
+                    PreviewBody::Archive(listing) => Self::archive_list_at(
+                        listing,
+                        Some(zoom),
+                        &self.previewer.look_scroll,
+                        Some(&self.previewer.look_scrollbar),
+                        Some(cx),
+                    ),
                     PreviewBody::Folder { entries, total } => Self::folder_list_at(
                         &preview.path,
                         entries,
@@ -1062,7 +1066,9 @@ impl PreviewPane {
                         select,
                     ),
                 };
-                let body = if Self::scrolls(&preview.body) {
+                let body = if Self::scrolls(&preview.body)
+                    && !matches!(preview.body, PreviewBody::Archive(_))
+                {
                     Self::with_preview_scrollbar(
                         body,
                         &self.previewer.look_scroll,
