@@ -1035,6 +1035,52 @@ fn display_name(raw: &[u8], decode_legacy: &dyn Fn(&[u8]) -> String) -> String {
     name.replace('\\', "/").trim_end_matches('/').to_owned()
 }
 
+const PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
+
+fn bounded_member(reader: impl Read, size: u64) -> Option<Vec<u8>> {
+    if size == 0 || size > PREVIEW_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    reader.take(size + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 == size).then_some(bytes)
+}
+
+/// Read a listed member into memory. Never construct an output path from an archive name.
+pub fn preview_member(
+    kind: ArchiveKind,
+    path: &Path,
+    name: &str,
+    decode: &dyn Fn(&[u8]) -> String,
+) -> Option<Vec<u8>> {
+    crate::fs::debug_assert_not_ui_thread("preview_member", path);
+    match kind {
+        ArchiveKind::Zip | ArchiveKind::SevenZip => {
+            let source = Source::open(File::open(path).ok()?, path, kind).ok()?;
+            if kind == ArchiveKind::SevenZip {
+                return sevenz::preview(source, name, decode);
+            }
+            let mut zip = zip::ZipArchive::new(source).ok()?;
+            for i in 0..zip.len() {
+                let entry = zip.by_index_raw(i).ok()?;
+                if entry.is_dir() || display_name(entry.name_raw(), decode) != name {
+                    continue;
+                }
+                let size = entry.size();
+                if size > PREVIEW_BYTES || entry.is_symlink() || entry.encrypted() {
+                    return None;
+                }
+                drop(entry);
+                return bounded_member(zip.by_index(i).ok()?, size);
+            }
+            None
+        }
+        #[cfg(windows)]
+        ArchiveKind::Rar => libarchive::preview(path, name, decode),
+        _ => None,
+    }
+}
+
 /// Lists an archive file of any kind without extracting it; see [`list`].
 pub fn list_path(
     kind: ArchiveKind,
@@ -1728,6 +1774,13 @@ impl<R: Read> Read for CountingReader<R> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn preview_member_rejects_oversize_short_and_overlong_streams() {
+        assert_eq!(super::bounded_member(&b"abc"[..], 3).unwrap(), b"abc");
+        for size in [0, 2, 4, super::PREVIEW_BYTES + 1] {
+            assert!(super::bounded_member(&b"abc"[..], size).is_none());
+        }
+    }
     use super::*;
     use parking_lot::Mutex;
     use zip::write::SimpleFileOptions;

@@ -173,6 +173,7 @@ fn a_short_window_keeps_the_details_on_screen(cx: &mut TestAppContext) {
 /// With room for a wide pane, the name and the actions share one line again.
 #[gpui::test]
 fn wide_preview_pane_keeps_the_name_beside_the_actions(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::prefs::set_preview_width(None, cx));
     let fs = FakeFs::new();
     fs.insert_dir(r"C:\p", vec![file("a.txt", 5)]);
     fs.set_content(Path::new(r"C:\p\a.txt"), b"hello".to_vec());

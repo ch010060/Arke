@@ -44,6 +44,49 @@ fn map_error(source: sevenz_rust2::Error, corrupt: bool, password: bool) -> Arch
     }
 }
 
+/// Decode only the containing block, stopping at the requested member.
+pub(super) fn preview(
+    mut source: impl Read + Seek,
+    name: &str,
+    decode: &dyn Fn(&[u8]) -> String,
+) -> Option<Vec<u8>> {
+    const MEMORY_KB: usize = 128 * 1024;
+    let password = Password::empty();
+    let archive = Archive::read_with_memory_limit(&mut source, &password, MEMORY_KB).ok()?;
+    let i = archive.files.iter().position(|e| {
+        !e.is_directory && !e.is_anti_item && display_name(e.name.as_bytes(), decode) == name
+    })?;
+    let file = &archive.files[i];
+    if is_link(file) || archive.is_file_encrypted(i) || file.size > super::PREVIEW_BYTES {
+        return None;
+    }
+    let block = archive
+        .stream_map
+        .file_block_index
+        .get(i)
+        .copied()
+        .flatten()?;
+    let decoder = sevenz_rust2::BlockDecoder::new_with_memory_limit(
+        1,
+        MEMORY_KB,
+        block,
+        &archive,
+        &password,
+        &mut source,
+    );
+    let mut bytes = None;
+    decoder
+        .for_each_entries(&mut |e, data| {
+            if !std::ptr::eq(e, file) {
+                return Ok(true);
+            }
+            bytes = super::bounded_member(data, e.size);
+            Ok(false)
+        })
+        .ok()?;
+    bytes
+}
+
 /// Lists a 7z from its header alone (no data is decoded, so this is fast even for solid archives).
 pub(super) fn list(
     mut reader: impl Read + Seek,

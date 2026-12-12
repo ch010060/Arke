@@ -149,10 +149,14 @@ fn avif_fallback(path: &Path, max_side: u32) -> Option<Thumbnail> {
     if !path.extension()?.eq_ignore_ascii_case("avif") || max_side == 0 {
         return None;
     }
+    let file = std::fs::File::open(path).ok()?;
+    decode_avif_file(file, max_side)
+}
+
+pub(crate) fn decode_avif_file(file: std::fs::File, max_side: u32) -> Option<Thumbnail> {
     let decoder = std::env::current_exe()
         .ok()?
         .with_file_name("arke-avif-ffmpeg.exe");
-    let file = std::fs::File::open(path).ok()?;
     let info = file.metadata().ok()?;
     if !info.is_file() || info.len() > arke_core::filetype::MAX_THUMBNAIL_SOURCE {
         return None;
