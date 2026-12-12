@@ -766,27 +766,18 @@ impl Sidebar {
                 flat.push(row);
             }
         }
-        let changed = self.tree.network_location.borrow().as_deref() != current;
-        if changed {
-            *self.tree.network_location.borrow_mut() = current.map(Path::to_owned);
-        }
-        let auto = settings.network_auto_expand && changed;
+        let reveal_key = self
+            .tree
+            .entered_server(current, &groups, settings.network_auto_expand);
         let remember = settings.network_remember;
         let saved = settings.network_collapsed.clone();
-        for group in groups {
+        for group in &groups {
             let closed = if remember {
                 saved.contains(&group.key)
             } else {
                 self.tree.temporary_closed.contains(&group.key)
             };
-            let reveal = closed
-                && auto
-                && current.is_some_and(|path| {
-                    group
-                        .rows
-                        .iter()
-                        .any(|row| path.starts_with(&row.path) || path.starts_with(&row.unc))
-                });
+            let reveal = closed && reveal_key == Some(group.key.as_str());
             if reveal {
                 let key = group.key.clone();
                 let sidebar = cx.entity().downgrade();
@@ -794,7 +785,7 @@ impl Sidebar {
                     let _ = sidebar.update(cx, |this, cx| this.set_server_closed(&key, false, cx));
                 });
             }
-            let key = self.server_heading(&group, closed && !reveal, out, cx);
+            let key = self.server_heading(group, closed && !reveal, out, cx);
             if !closed || reveal {
                 for row in &group.rows {
                     self.render_tree(

@@ -319,12 +319,21 @@ pub fn mapped_drive_label(letter: char) -> Option<String> {
 
 /// Query the local workstation only. Never open the share to determine its status.
 pub fn mapped_drive_info(letter: char) -> Option<(String, PathBuf, bool)> {
+    let (target, connected) = drive_target(letter)?;
+    let unc = target.to_string_lossy();
+    let label = format_mapped_label(&unc, explorer_custom_label(&unc).as_deref())?;
+    Some((label, target, connected && redirector_connected(letter)))
+}
+
+// Missing NetAPI leaves the WNet connection status unchanged.
+fn redirector_connected(letter: char) -> bool {
     use windows::Win32::NetworkManagement::NetManagement::{
         NetApiBufferFree, NetUseGetInfo, USE_DISCONN, USE_INFO_1, USE_NETERR,
     };
-    let (target, mut connected) = drive_target(letter)?;
-    let unc = target.to_string_lossy();
-    let label = format_mapped_label(&unc, explorer_custom_label(&unc).as_deref())?;
+    if !crate::windows::dll::system_dll("netapi32.dll") {
+        return true;
+    }
+    let mut connected = true;
     let local = wide(format!("{letter}:"));
     let mut buffer = std::ptr::null_mut();
     // SAFETY: null server selects this computer. The local name is NUL terminated,
@@ -345,7 +354,7 @@ pub fn mapped_drive_info(letter: char) -> Option<(String, PathBuf, bool)> {
             NetApiBufferFree(Some(buffer.cast()));
         }
     }
-    Some((label, target, connected))
+    connected
 }
 
 /// Drive name the user set in File Explorer
@@ -612,6 +621,7 @@ mod tests {
             Err(NetError::Os(_))
         ));
         assert!(matches!(drive_dialog(None, true), Err(NetError::Os(_))));
+        assert!(redirector_connected('Z'));
         assert!(drive_target('Z').is_none());
         assert!(mapped_drive_label('Z').is_none());
         assert!(reconnect_drive('Z').is_err());

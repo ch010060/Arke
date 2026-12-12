@@ -112,7 +112,10 @@ impl Sidebar {
         let row = div()
             .id(key.clone())
             .debug_selector(move || selector.to_string())
-            .a11y_button(g.title.clone())
+            .a11y_lazy(gpui::Role::TreeItem, || g.title.clone())
+            .aria_level(0)
+            .aria_expanded(!closed)
+            .a11y_tree_row((!closed).then_some(&key), None)
             .a11y_open_close(!closed, cx.entity().downgrade(), move |this, _, cx| {
                 this.set_server_closed(&access, !closed, cx)
             })
@@ -205,4 +208,59 @@ impl Sidebar {
         out.push(row.into_any_element());
         key
     }
+}
+
+impl Tree {
+    // The first frame can precede the places worker. Only consume a navigation
+    // once the target is present, then respect manual collapse on later frames.
+    pub(super) fn entered_server<'a>(
+        &self,
+        current: Option<&Path>,
+        groups: &'a [ServerGroup],
+        auto: bool,
+    ) -> Option<&'a str> {
+        let mut seen = self.network_location.borrow_mut();
+        if !auto || current.is_none() {
+            *seen = None;
+            return None;
+        }
+        if seen.as_deref() == current {
+            return None;
+        }
+        *seen = None;
+        let path = current?;
+        let group = groups.iter().find(|group| {
+            group
+                .rows
+                .iter()
+                .any(|row| path.starts_with(&row.path) || path.starts_with(&row.unc))
+        })?;
+        *seen = Some(path.to_owned());
+        Some(&group.key)
+    }
+}
+
+#[test]
+fn network_group_waits_for_places_before_consuming_navigation() {
+    let tree = Tree::default();
+    let path = Some(Path::new(r"Z:\docs"));
+    let groups = [ServerGroup {
+        key: "nas".into(),
+        title: "NAS".into(),
+        ip: String::new(),
+        rows: vec![NetworkRow {
+            path: r"Z:\".into(),
+            unc: r"\\nas\data".into(),
+            connected: true,
+            label: "data".into(),
+        }],
+    }];
+    assert_eq!(tree.entered_server(path, &[], true), None);
+    assert_eq!(tree.entered_server(path, &groups, true), Some("nas"));
+    assert_eq!(tree.entered_server(path, &groups, true), None);
+    assert_eq!(
+        tree.entered_server(Some(Path::new(r"C:\")), &groups, true),
+        None
+    );
+    assert_eq!(tree.entered_server(path, &groups, true), Some("nas"));
 }

@@ -2563,3 +2563,22 @@ fn the_page_of_a_folder_that_cant_be_opened_has_the_keyboard(cx: &mut TestAppCon
         "back on the list: {on:?}"
     );
 }
+
+#[gpui::test]
+fn network_group_is_the_accessible_parent_of_its_shares(cx: &mut TestAppContext) {
+    let (_ws, cx) = window(cx);
+    cx.update(|_, cx| {
+        crate::settings::SettingsStore::global(cx).update(cx, |s, cx| {
+            s.update(|st| st.net_places = vec![PathBuf::from(r"\\nas\docs")], cx)
+        })
+    });
+    let t = tree_with_here(cx);
+    let (key, _) = t["nodes"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .find(|(_, n)| role(n) == "TreeItem" && label(n) == "docs")
+        .expect("share");
+    let parent = &t["nodes"][parent_key(&t, key).expect("server")];
+    assert_eq!((role(parent), label(parent)), ("TreeItem", "nas"));
+}
