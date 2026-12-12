@@ -72,6 +72,12 @@ pub(super) fn group_row(
     }
 }
 
+fn server_menu(key: &str, title: &str) -> Vec<crate::workspace::sidebar::SidebarRow> {
+    vec![crate::workspace::sidebar::row(
+        t!("menu.rename"),
+        SidebarAction::RenameServer(key.to_owned(), title.to_owned()),
+    )]
+}
 impl Sidebar {
     pub(super) fn set_server_closed(&mut self, id: &str, closed: bool, cx: &mut Context<Self>) {
         if SettingsStore::global(cx).read(cx).settings.network_remember {
@@ -109,6 +115,11 @@ impl Sidebar {
         let access = click.clone();
         let keyboard = click.clone();
         let selector = key.clone();
+        let menu_key = g.key.clone();
+        let menu_title = g.title.clone();
+        let keyboard_title = g.title.clone();
+        let editing = self.place_rename.as_ref().filter(|r| r.is_server(&g.key));
+        let active = editing.is_none();
         let row = div()
             .id(key.clone())
             .debug_selector(move || selector.to_string())
@@ -148,12 +159,14 @@ impl Sidebar {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .child(
-                        div()
+                    .child(match editing {
+                        Some(r) => crate::place_names::rename_box(r.input.clone()),
+                        None => div()
                             .truncate()
                             .font_weight(theme::FW_STRONG)
-                            .child(g.title.clone()),
-                    )
+                            .child(g.title.clone())
+                            .into_any_element(),
+                    })
                     .when(show_ip, |d| {
                         d.child(
                             div()
@@ -176,9 +189,21 @@ impl Sidebar {
                         .child(g.rows.len().to_string()),
                 )
             })
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.set_server_closed(&click, !closed, cx)
-            }));
+            .when(active, |row| {
+                row.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(SidebarEvent::OpenMenu {
+                            position: e.position,
+                            items: server_menu(&menu_key, &menu_title),
+                        });
+                    }),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.set_server_closed(&click, !closed, cx)
+                }))
+            });
         let row = self.nav_row(
             row,
             key.clone(),
@@ -188,7 +213,10 @@ impl Sidebar {
                 NavRow {
                     depth: 1,
                     expanded: Some(!closed),
-                    menu: None,
+                    menu: Some(Rc::new({
+                        let id = keyboard.clone();
+                        move |_, _| server_menu(&id, &keyboard_title)
+                    })),
                     pin: None,
                     section: None,
                     open: Rc::new(move |w, _, cx| {

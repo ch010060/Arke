@@ -282,6 +282,9 @@ impl Workspace {
             SidebarAction::ToggleSearchNetwork(path) => {
                 crate::global_search::toggle_network(path, cx);
             }
+            SidebarAction::RenameServer(key, title) => {
+                self.start_server_rename(key, title, window, cx)
+            }
             SidebarAction::RenamePlace(path) => self.start_place_rename(&path, window, cx),
             SidebarAction::RenameFavorite(path) => self.start_favorite_rename(&path, window, cx),
             SidebarAction::ForgetShare(share) => {

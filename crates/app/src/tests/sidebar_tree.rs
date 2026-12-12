@@ -812,6 +812,19 @@ fn network_groups_combine_aliases_and_keep_offline_rows(cx: &mut TestAppContext)
     cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1100.)));
     refresh(cx);
     assert!(shows(cx, "data (D:)") && shows(cx, "data (I:)"));
+    side_menus::right_click(cx, "network-server-nas");
+    side_menus::pick(cx, &t!("menu.rename"));
+    refresh(cx);
+    assert!(cx.debug_bounds("place-rename-box").is_some());
+    cx.simulate_keystrokes("ctrl-a m a c space m i n i enter");
+    refresh(cx);
+    cx.update(|_, cx| {
+        let settings = &SettingsStore::global(cx).read(cx).settings;
+        let source = &settings.network_sources["nas"];
+        assert_eq!(source.name, "mac mini");
+        assert_eq!(source.ip, "192.0.2.1");
+    });
+    assert!(shows(cx, "data (I:)"));
     click_drawn(cx, "network-server-nas");
     refresh(cx);
     assert!(!shows(cx, "data (D:)") && !shows(cx, "data (I:)"));

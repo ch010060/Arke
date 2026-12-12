@@ -504,7 +504,7 @@ impl Workspace {
             .read(cx)
             .place_rename
             .as_ref()
-            .map(|r| (r.path.clone(), r.input.clone()));
+            .and_then(|r| r.path().map(|p| (p.to_owned(), r.input.clone())));
         let favorites = sidebar_favorites(&places, cx);
         // This runs on every frame Home is shown: the settings are lent, not copied.
         page.view.update(cx, |home, cx| {
