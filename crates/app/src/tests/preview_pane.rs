@@ -4,6 +4,48 @@ use super::*;
 use crate::explorer::{PreviewBody, PreviewData};
 
 #[gpui::test]
+fn folder_preview_shows_first_picture_and_switches_in_place(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_dir(r"C:\p", vec![dir("album")]);
+    let dir = Path::new(r"C:\p\album");
+    fs.insert_dir(
+        dir.to_str().unwrap(),
+        vec![
+            file("0000.txt", 1),
+            file("0002.png", 100),
+            file("0001.png", 100),
+        ],
+    );
+    for name in ["0001.png", "0002.png"] {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(8, 12)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        fs.set_content(&dir.join(name), bytes.into_inner());
+    }
+    let (view, cx) = setup(cx, fs, Arc::default(), r"C:\p");
+    wait_until(cx, &view, "load", loaded(r"C:\p"));
+    view.update(cx, |v, cx| {
+        v.display.preview_pane = true;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("down");
+    let shown = |name: &'static str| {
+        move |v: &Explorer, cx: &App| {
+            matches!(v.preview.read(cx).shown().map(|p| &p.body),Some(PreviewBody::Folder{entries,pictures,..})
+            if pictures.image.is_some() && pictures.selected.is_some_and(|i| entries[i].name.as_ref()==name))
+        }
+    };
+    wait_until_app(cx, &view, "folder cover", shown("0001.png"));
+    click_drawn(cx, "preview-row-2");
+    wait_until_app(cx, &view, "folder pane switch", shown("0002.png"));
+    cx.simulate_keystrokes("space");
+    click_drawn(cx, "preview-row-1");
+    wait_until_app(cx, &view, "folder quick look switch", shown("0001.png"));
+    assert!(view.update(cx, |v, _| v.quick_look.open));
+}
+
+#[gpui::test]
 fn archive_images_switch_in_both_previews(cx: &mut TestAppContext) {
     use std::io::Write;
     let temp = tempfile::tempdir().unwrap();
@@ -31,7 +73,7 @@ fn archive_images_switch_in_both_previews(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.simulate_keystrokes("down");
-    let shown = |ix| move |v: &Explorer, cx: &App| matches!(v.preview.read(cx).shown().map(|p| &p.body), Some(PreviewBody::Archive(a)) if a.selected == Some(ix) && a.image.is_some());
+    let shown = |ix| move |v: &Explorer, cx: &App| matches!(v.preview.read(cx).shown().map(|p| &p.body), Some(PreviewBody::Archive(a)) if a.pictures.selected == Some(ix) && a.pictures.image.is_some());
     wait_until_app(cx, &view, "automatic cover", shown(0));
     click_drawn(cx, "archive-row-1");
     wait_until_app(cx, &view, "pane second image", shown(1));
@@ -44,8 +86,8 @@ fn archive_images_switch_in_both_previews(cx: &mut TestAppContext) {
     wait_until_app(cx, &view, "quick look second image", shown(1));
     view.update(cx, |v, cx| {
         v.preview.update(cx, |pane, cx| {
-            pane.select_archive_image(0, cx);
-            pane.select_archive_image(1, cx);
+            pane.select_list_image(0, cx);
+            pane.select_list_image(1, cx);
         });
     });
     wait_until_app(cx, &view, "last selection wins", shown(1));

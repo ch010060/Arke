@@ -1045,14 +1045,11 @@ impl PreviewPane {
                         Some(&self.previewer.look_scrollbar),
                         Some(cx),
                     ),
-                    PreviewBody::Folder { entries, total } => Self::folder_list_at(
-                        &preview.path,
-                        entries,
-                        *total,
+                    PreviewBody::Folder { .. } => Self::folder_list_at(
+                        preview,
                         Some(zoom),
                         &self.previewer.look_scroll,
-                        // Clickable as in the pane: a click enters the folder (Quick Look
-                        // closes with it).
+                        Some(&self.previewer.look_scrollbar),
                         Some(cx),
                     ),
                     _ => Self::preview_body(
@@ -1067,8 +1064,10 @@ impl PreviewPane {
                     ),
                 };
                 let body = if Self::scrolls(&preview.body)
-                    && !matches!(preview.body, PreviewBody::Archive(_))
-                {
+                    && !matches!(
+                        preview.body,
+                        PreviewBody::Archive(_) | PreviewBody::Folder { .. }
+                    ) {
                     Self::with_preview_scrollbar(
                         body,
                         &self.previewer.look_scroll,

@@ -511,7 +511,12 @@ pub(super) fn media_details_of(
     read
 }
 
-fn load_raster(fs: &dyn Fs, shell: &dyn Shell, path: &Path, entry: &Entry) -> PreviewData {
+pub(super) fn load_raster(
+    fs: &dyn Fs,
+    shell: &dyn Shell,
+    path: &Path,
+    entry: &Entry,
+) -> PreviewData {
     // The built-in decoder cannot read AVIF. Use the installed Windows
     // thumbnail provider in its isolated host for local files.
     if entry.extension() == "avif" {
@@ -880,7 +885,13 @@ impl PreviewPane {
         }
         match self.preview.take() {
             Some(Preview {
-                body: PreviewBody::Archive(mut view),
+                body:
+                    PreviewBody::Archive(super::archive_images::ArchiveView {
+                        pictures: mut view, ..
+                    })
+                    | PreviewBody::Folder {
+                        pictures: mut view, ..
+                    },
                 ..
             }) => {
                 if let Some(image) = view.image.take() {
@@ -1015,6 +1026,7 @@ impl PreviewPane {
                 ),
                 PreviewData::Folder { entries, total } => PreviewBody::Folder {
                     entries: Arc::new(entries),
+                    pictures: Default::default(),
                     total,
                 },
                 PreviewData::Document(doc) => PreviewBody::Document(Arc::new(doc)),
@@ -1027,13 +1039,22 @@ impl PreviewPane {
             };
             cx.notify();
         }
-        if let Some(Preview {
-            body: PreviewBody::Archive(view),
-            ..
-        }) = &self.preview
-            && let Some(ix) = view.first()
-        {
-            self.select_archive_image(ix, cx);
+        let first = match self.preview.as_ref() {
+            Some(Preview {
+                body: PreviewBody::Archive(a),
+                ..
+            }) => a.first(),
+            Some(Preview {
+                path,
+                body: PreviewBody::Folder { entries, .. },
+                ..
+            }) if !arke_core::remote::is_remote(path) => entries
+                .iter()
+                .position(super::archive_images::folder_picture),
+            _ => None,
+        };
+        if let Some(ix) = first {
+            self.select_list_image(ix, cx);
         }
         // The folder's contents are in: its total size, which takes longer, is worked out now.
         if folder {

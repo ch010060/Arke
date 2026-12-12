@@ -218,6 +218,7 @@ pub(crate) enum PreviewBody {
     /// Folder contents (folders first, natural name order) and total count
     Folder {
         entries: Arc<Vec<Entry>>,
+        pictures: archive_images::ListPictures,
         total: usize,
     },
     /// Word document text
